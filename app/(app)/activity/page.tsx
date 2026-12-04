@@ -11,17 +11,19 @@ import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { citationFor, formatDate, explainAction, parseVoteInfo, EVENT_TYPE_LABELS } from "@/lib/billMeta";
 import { fetchEvents, eventDate, type BillEventRow } from "@/lib/events";
-import { Activity as ActivityIcon, TrendingUp, FileText, Users, ScrollText, Calculator, BookOpen, Search } from "lucide-react";
+import { Activity as ActivityIcon, TrendingUp, FileText, Users, ScrollText, Calculator, BookOpen, Search, CalendarDays } from "lucide-react";
 
 const ICONS: Record<string, any> = {
   status_change: TrendingUp, new_action: FileText, cosponsor_change: Users, text_published: ScrollText, cbo_published: Calculator, summary_published: BookOpen,
+  hearing_scheduled: CalendarDays, fiscal_note: Calculator,
 };
 
 const FILTERS = [
   { id: "all", label: "Everything", types: null },
   { id: "moves", label: "Moved forward", types: ["status_change"] },
   { id: "actions", label: "Actions", types: ["new_action"] },
-  { id: "docs", label: "Text, CBO & summaries", types: ["text_published", "cbo_published", "summary_published"] },
+  { id: "hearings", label: "Hearings", types: ["hearing_scheduled"] },
+  { id: "docs", label: "Text, CBO & summaries", types: ["text_published", "cbo_published", "summary_published", "fiscal_note"] },
   { id: "people", label: "Cosponsors", types: ["cosponsor_change"] },
 ] as const;
 

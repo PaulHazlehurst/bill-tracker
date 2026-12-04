@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Search, X, Check, Plus, ArrowUpRight } from "lucide-react";
 import { useUI } from "@/components/UIProvider";
-import { citationFor, formatDate } from "@/lib/billMeta";
+import { citationFor, formatDate, congressForDate } from "@/lib/billMeta";
 
 type Result = {
   id: string;
@@ -18,11 +18,21 @@ type Result = {
 };
 
 const EXAMPLES = ["telehealth", "critical access hospital", "340B", "H.R. 1"];
+const MD_EXAMPLES = ["rural health", "telehealth", "behavioral health", "HB 1"];
+
+type Scope = "us" | "md";
+
+function ordinal(n: number) {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${s}`;
+}
 
 // Opened from the top bar ("Track a bill"), the command palette, or anything
-// that dispatches `bt:find-bill`. Searches the full text of every bill in the
-// current Congress plus recently updated titles; a bill number jumps straight
-// to that bill. Fires `bt:tracked` after tracking so open pages can refresh.
+// that dispatches `bt:find-bill`. Two places to look: Congress (the full text
+// of every bill in the current Congress plus recently updated titles) and the
+// Maryland General Assembly (every bill in the current session). A bill
+// number jumps straight to that bill. Fires `bt:tracked` after tracking so
+// open pages can refresh. `detail.scope: "md"` opens on Maryland.
 export default function FindBillDialog() {
   const { toast } = useUI();
   const [open, setOpen] = useState(false);
@@ -32,12 +42,20 @@ export default function FindBillDialog() {
   const [error, setError] = useState<string | null>(null);
   const [partial, setPartial] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [scope, setScope] = useState<Scope>("us");
+  const [mdSession, setMdSession] = useState<number | null>(null);
+  const scopeRef = useRef<Scope>("us");
   const inputRef = useRef<HTMLInputElement>(null);
   const lastQuery = useRef("");
 
   useEffect(() => {
     function onOpen(e: Event) {
       const query = (e as CustomEvent).detail?.query as string | undefined;
+      const wanted = (e as CustomEvent).detail?.scope as Scope | undefined;
+      if (wanted === "md" || wanted === "us") {
+        scopeRef.current = wanted;
+        setScope(wanted);
+      }
       setOpen(true);
       setError(null);
       if (query) {
@@ -68,9 +86,11 @@ export default function FindBillDialog() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`/api/bills/search?q=${encodeURIComponent(text)}`);
+      const where = scopeRef.current;
+      const res = await fetch(`/api/bills/search?q=${encodeURIComponent(text)}${where === "md" ? "&scope=md" : ""}`);
       const body = await res.json().catch(() => ({}));
-      if (lastQuery.current !== text) return; // a newer search started
+      if (lastQuery.current !== text || scopeRef.current !== where) return; // a newer search started
+      if (body.session) setMdSession(body.session);
       if (!res.ok) {
         setError(body.error ?? "Search is unavailable right now. Try again in a minute.");
         setResults([]);
@@ -107,7 +127,19 @@ export default function FindBillDialog() {
     }
   }
 
+  function switchScope(next: Scope) {
+    if (next === scope) return;
+    scopeRef.current = next;
+    setScope(next);
+    setResults(null);
+    setError(null);
+    setPartial(false);
+    if (q.trim().length >= 2) run(q);
+    inputRef.current?.focus();
+  }
+
   if (!open) return null;
+  const examples = scope === "md" ? MD_EXAMPLES : EXAMPLES;
 
   return (
     <div className="overlay" onMouseDown={() => setOpen(false)}>
@@ -125,19 +157,30 @@ export default function FindBillDialog() {
             id="bill-search-input"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Search any bill by topic, or enter a number like H.R. 1234"
+            placeholder={scope === "md" ? "Search Maryland bills by topic, or enter a number like HB 1234" : "Search any bill by topic, or enter a number like H.R. 1234"}
             autoComplete="off"
           />
           {loading ? <span className="spinner" aria-label="Searching" /> : <button type="submit" className="btn btn-primary btn-sm">Search</button>}
           <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close"><X size={18} /></button>
         </form>
 
+        <div className="find-scope">
+          <div className="seg" role="group" aria-label="Where to search">
+            <button type="button" aria-pressed={scope === "us"} onClick={() => switchScope("us")}>Congress</button>
+            <button type="button" aria-pressed={scope === "md"} onClick={() => switchScope("md")}>Maryland</button>
+          </div>
+        </div>
+
         <div className="find-body">
           {results === null && !loading && (
             <div className="find-intro">
-              <p>Searches the full text of every bill in the 119th Congress, plus the latest updates from congress.gov.</p>
+              {scope === "md" ? (
+                <p>Searches the title and description of every bill in the {mdSession ? `${mdSession} ` : "current "}Maryland General Assembly session. The list refreshes every hour on weekdays. Data from LegiScan (CC BY 4.0).</p>
+              ) : (
+                <p>Searches the full text of every bill in the {ordinal(congressForDate())} Congress, plus the latest updates from congress.gov.</p>
+              )}
               <div className="find-examples">
-                {EXAMPLES.map((ex) => (
+                {examples.map((ex) => (
                   <button key={ex} type="button" className="chip" onClick={() => { setQ(ex); run(ex); }}>{ex}</button>
                 ))}
               </div>

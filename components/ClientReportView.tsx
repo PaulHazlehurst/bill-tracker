@@ -98,7 +98,7 @@ export default function ClientReportView({ report, linkBills = true }: { report:
         </ul>
       </section>
 
-      <p className="cr-foot">Prepared by {report.firmName} from congress.gov and House records. Updated {new Date(report.generatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
+      <p className="cr-foot">Prepared by {report.firmName} from congress.gov and House records{report.portfolio.some((b) => b.billId.startsWith("md")) ? ", and the Maryland General Assembly via LegiScan" : ""}. Updated {new Date(report.generatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}.</p>
     </article>
   );
 }

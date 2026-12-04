@@ -43,7 +43,7 @@ export type ClientReport = {
   ask: string | null;
 };
 
-const MOVE_TYPES = new Set(["status_change", "new_action", "text_published", "cbo_published"]);
+const MOVE_TYPES = new Set(["status_change", "new_action", "text_published", "cbo_published", "hearing_scheduled", "fiscal_note"]);
 const MAX_LINES_PER_BILL = 3;
 
 export function buildClientReport(input: {
@@ -77,7 +77,8 @@ export function buildClientReport(input: {
           date: e.date.slice(0, 10),
           text: e.summary,
           // Stage changes read "Passed House: <action text>"; explain the action part.
-          plain: explainAction(e.summary, b.billType) ?? (e.type === "status_change" ? explainAction(e.summary.replace(/^[^:]{0,40}:\s*/, ""), b.billType) : null),
+          // The explainer is written for Congress; Maryland bills skip it.
+          plain: String(b.billType).startsWith("md") ? null : explainAction(e.summary, b.billType) ?? (e.type === "status_change" ? explainAction(e.summary.replace(/^[^:]{0,40}:\s*/, ""), b.billType) : null),
         }));
       return { billId, citation: citationFor(billId), title: b.title, stage: b.stage, stageLabel: STAGE_LABELS[b.stage] ?? b.stage, position: b.position, lines, latest: sorted[0]?.date ?? "" };
     })

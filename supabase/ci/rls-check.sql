@@ -208,6 +208,31 @@ end $$;
 delete from public.prospective_regulations where id = '30000000-0000-0000-0000-00000000000a';
 delete from public.regulations where id = '2026-test';
 
+-- Maryland bill list (0009): anyone signed in can read it, nobody can write it.
+insert into public.md_bills (legiscan_bill_id, bill_id, bill_number, session_year, title, change_hash)
+values (1, 'mdhb-1-2027', 'HB 1', 2027, 'Test Maryland bill', 'x') on conflict do nothing;
+do $$
+declare n int;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  set local role authenticated;
+  select count(*) into n from public.md_bills;
+  if n <> 1 then raise exception 'Signed-in users should see the Maryland bill list (saw %)', n; end if;
+  begin
+    insert into public.md_bills (legiscan_bill_id, bill_id, bill_number, session_year, title, change_hash)
+    values (2, 'mdhb-2-2027', 'HB 2', 2027, 'planted', 'y');
+    raise exception 'LEAK: a signed-in user could add to the Maryland bill list';
+  exception when insufficient_privilege then null;
+  end;
+  update public.md_bills set title = 'changed' where legiscan_bill_id = 1;
+  reset role;
+  if (select title from public.md_bills where legiscan_bill_id = 1) <> 'Test Maryland bill' then
+    raise exception 'LEAK: a signed-in user could change the Maryland bill list';
+  end if;
+end $$;
+delete from public.md_bills where legiscan_bill_id = 1;
+
 -- Leave the throwaway database as it was.
 delete from public.clients;
 delete from public.calendar_feeds;

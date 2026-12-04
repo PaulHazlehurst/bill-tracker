@@ -61,6 +61,7 @@ export async function GET() {
       fix: env.NEXT_PUBLIC_APP_URL ? undefined : "Add NEXT_PUBLIC_APP_URL in Vercel, e.g. https://your-app.vercel.app, then redeploy.",
     },
     { id: "env-govinfo", group: "Settings", name: "GovInfo key", status: env.GOVINFO_API_KEY || env.CONGRESS_API_KEY ? "ok" : "warn", detail: env.GOVINFO_API_KEY ? "Set" : env.CONGRESS_API_KEY ? "Using the congress.gov key (same api.data.gov account)" : "Using the shared demo key, which is heavily rate-limited" },
+    { id: "env-legiscan", group: "Settings", name: "Maryland bills key (LegiScan)", status: env.LEGISCAN_API_KEY ? "ok" : "warn", detail: env.LEGISCAN_API_KEY ? "Set" : "Not set, so Maryland General Assembly bills are off.", fix: env.LEGISCAN_API_KEY ? undefined : "Register free at legiscan.com/legiscan, then add LEGISCAN_API_KEY in your hosting settings and redeploy." },
     { id: "env-lda", group: "Settings", name: "Lobbying data key", status: env.LDA_API_KEY ? "ok" : "warn", detail: env.LDA_API_KEY ? "Set" : "Not set. Works, but limited to 15 requests a minute.", fix: env.LDA_API_KEY ? undefined : "Optional: register at lda.gov for a free key and add LDA_API_KEY." },
   ];
 
@@ -105,12 +106,20 @@ export async function GET() {
       }
     }
 
-    const { data: runRows, error: runError } = await admin.from("job_runs").select("id, job, started_at, finished_at, ok, error, summary").order("started_at", { ascending: false }).limit(14);
+    // The hourly check runs ~15 times a day, so it's read separately and
+    // doesn't push the two daily jobs out of the recent-runs list.
+    const [{ data: runRows, error: runError }, { data: hourlyRows }] = await Promise.all([
+      admin.from("job_runs").select("id, job, started_at, finished_at, ok, error, summary").in("job", ["poll", "notify"]).order("started_at", { ascending: false }).limit(14),
+      admin.from("job_runs").select("id, job, started_at, finished_at, ok, error, summary").eq("job", "hourly").order("started_at", { ascending: false }).limit(3),
+    ]);
     if (!runError) {
       runs = (runRows as any[]) ?? [];
-      for (const job of ["poll", "notify"] as const) {
-        const problem = assessJob(runs, job, new Date());
-        const last = runs.find((r) => r.job === job);
+      const hourly = (hourlyRows as any[]) ?? [];
+      for (const job of ["poll", "notify", "hourly"] as const) {
+        // Weekday-only, so a weekend gap (Friday night to Monday morning) is normal.
+        const problem = job === "hourly" ? assessJob(hourly, job, new Date(), { maxAgeHours: 64 }) : assessJob(runs, job, new Date());
+        if (job === "hourly" && hourly.length === 0) continue;
+        const last = (job === "hourly" ? hourly : runs).find((r) => r.job === job);
         config.push({
           id: `run-${job}`,
           group: "Scheduled jobs",

@@ -26,6 +26,30 @@ for b in BILLS:
 
 POS = ["support", "watching", "support", "none", "watching", "support", "oppose", "support"]
 TRACKED = [dict(id=f"t{i}", bill_id=b["id"], user_id=UID if i != 6 else UID2, notify_email=True, notify_sms=False, position=POS[i], created_at=ts(30 - i), bills={k: b[k] for k in ("title","status_stage","progress_pct","latest_action","latest_action_date","congress_url","raw_snapshot","last_polled_at","bill_type")}) for i, b in enumerate(BILLS)]
+
+# A Maryland General Assembly bill (LegiScan record), tracked, with a hearing coming up.
+MD_RAW = {
+  "bill_id": 1900001, "change_hash": "e2e", "bill_number": "HB123", "title": "Rural Health Care - Telehealth Services - Reimbursement",
+  "description": "Requiring certain insurers to reimburse telehealth services delivered in rural areas.",
+  "state_link": "https://mgaleg.maryland.gov/mgawebsite/Legislation/Details/hb0123?ys=2027RS",
+  "status": 1, "status_date": d(20), "progress": [{"date": d(40), "event": 1}, {"date": d(40), "event": 9}],
+  "session": {"session_name": "2027 Regular Session", "year_start": 2027},
+  "committee": {"committee_id": 9, "chamber": "H", "name": "Health and Government Operations"},
+  "referrals": [{"date": d(40), "chamber": "H", "name": "Health and Government Operations"}],
+  "history": [{"date": d(40), "action": "First Reading Health and Government Operations", "chamber": "H", "importance": 1}, {"date": d(20), "action": "Hearing 2/12 at 1:00 p.m.", "chamber": "H", "importance": 0}],
+  "sponsors": [{"name": "Delegate Alvarez", "role": "Rep", "party": "D", "district": "HD-001A", "sponsor_type_id": 1, "sponsor_order": 1}, {"name": "Delegate Brooks", "role": "Rep", "party": "R", "district": "HD-002B", "sponsor_type_id": 2, "sponsor_order": 2}],
+  "texts": [{"doc_id": 11, "date": d(40), "type": "Introduced", "state_link": "https://mgaleg.maryland.gov/2027RS/bills/hb/hb0123F.pdf"}],
+  "supplements": [{"supplement_id": 5, "date": d(30), "type": "Fiscal Note", "state_link": "https://mgaleg.maryland.gov/2027RS/fnotes/bil_0003/hb0123.pdf"}],
+  "amendments": [],
+  "calendar": [{"type": "Hearing", "date": (TODAY + dt.timedelta(days=5)).isoformat(), "time": "1:00 PM", "location": "Room 241, House Office Building", "description": "Health and Government Operations"}],
+}
+MD_BILL = dict(id="mdhb-123-2027", title=MD_RAW["title"], status_stage="committee", progress_pct=25, latest_action="Hearing 2/12 at 1:00 p.m.", latest_action_date=d(20), raw_snapshot=MD_RAW, congress=2027, bill_type="mdhb", bill_number=123, congress_url=MD_RAW["state_link"], last_polled_at=ts(0, 9), next_poll_at=ts(-1), related_bills=[])
+BILLS.append(MD_BILL)
+TRACKED.append(dict(id="t8", bill_id=MD_BILL["id"], user_id=UID, notify_email=True, notify_sms=False, position="support", created_at=ts(10), bills={k: MD_BILL[k] for k in ("title","status_stage","progress_pct","latest_action","latest_action_date","congress_url","raw_snapshot","last_polled_at","bill_type")}))
+MD_BILLS = [
+  dict(legiscan_bill_id=1900001, bill_id="mdhb-123-2027", bill_number="HB 123", session_year=2027, title=MD_RAW["title"], description=MD_RAW["description"], last_action="Hearing 2/12 at 1:00 p.m.", last_action_date=d(20), change_hash="e2e"),
+  dict(legiscan_bill_id=1900002, bill_id="mdsb-45-2027", bill_number="SB 45", session_year=2027, title="Hospitals - Critical Access - Rural Emergency Hospital Licensure", description="Establishing licensure for rural emergency hospitals.", last_action="First Reading Finance", last_action_date=d(12), change_hash="e2e2"),
+]
 TITLE = {b["id"]: b["title"] for b in BILLS}
 def ev(i, bill, typ, summary, ad, seen):
     return dict(id=f"e{i}", bill_id=bill, event_type=typ, summary=summary, action_date=ad, occurred_at=seen, details=None, notified_at=seen, bills={"title": TITLE[bill]})

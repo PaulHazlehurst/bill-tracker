@@ -15,6 +15,8 @@ const TYPE_LABEL: Record<string, string> = {
   text_published: "New text",
   cbo_published: "CBO estimate",
   summary_published: "CRS summary",
+  hearing_scheduled: "Hearing",
+  fiscal_note: "Fiscal note",
 };
 
 // One email per person per day, covering every change on every bill they

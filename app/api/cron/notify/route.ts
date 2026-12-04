@@ -11,9 +11,10 @@ import { sendScheduledClientReports } from "@/lib/clientReportSend";
 import { syncBoardReading } from "@/lib/boardReadingSync";
 import { sendDrugBoardAlerts } from "@/lib/drugBoardAlerts";
 import { sendRegulationReminders } from "@/lib/regulationReminders";
-import { notify, flushPending, pruneNotifications } from "@/lib/notifications";
-import { billNotifications } from "@/lib/billNotifications";
-import { sendSms, smsConfigured } from "@/lib/sms";
+import { flushPending, pruneNotifications } from "@/lib/notifications";
+import { smsConfigured } from "@/lib/sms";
+import { citationFor } from "@/lib/billMeta";
+import { sendQuickAlerts } from "@/lib/billAlerts";
 
 export const maxDuration = 60;
 
@@ -22,12 +23,6 @@ const TOTAL_BUDGET_MS = 52_000;
 // next run (with a smaller notification backlog) do it.
 const MIN_DISCOVERY_MS = 8_000;
 const MAX_EVENTS = 400;
-
-function citationFor(billId: string) {
-  const [type, number] = billId.split("-");
-  const pretty: Record<string, string> = { hr: "H.R.", s: "S.", hjres: "H.J.Res.", sjres: "S.J.Res.", hconres: "H.Con.Res.", sconres: "S.Con.Res.", hres: "H.Res.", sres: "S.Res." };
-  return `${pretty[type] ?? type.toUpperCase()} ${number}`;
-}
 
 export async function GET(req: NextRequest) {
   const auth = req.headers.get("authorization");
@@ -60,13 +55,22 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   const smsOn = smsConfigured();
   const resend = emailConfigured ? new Resend(process.env.RESEND_API_KEY) : null;
 
-  // Try to read the real action date; fall back if the migration hasn't run.
+  // Read the real action date and whether the hourly check already sent the
+  // quick alerts; fall back step by step if those updates haven't been run.
   let { data: events, error } = await admin
     .from("bill_events")
-    .select("id, bill_id, summary, event_type, occurred_at, action_date, bills(title)")
+    .select("id, bill_id, summary, event_type, occurred_at, action_date, instant_sent_at, bills(title)")
     .is("notified_at", null)
     .order("occurred_at", { ascending: true })
     .limit(MAX_EVENTS);
+  if (error && /instant_sent_at/.test(error.message)) {
+    ({ data: events, error } = await admin
+      .from("bill_events")
+      .select("id, bill_id, summary, event_type, occurred_at, action_date, bills(title)")
+      .is("notified_at", null)
+      .order("occurred_at", { ascending: true })
+      .limit(MAX_EVENTS) as any);
+  }
   if (error && /action_date/.test(error.message)) {
     ({ data: events, error } = await admin
       .from("bill_events")
@@ -97,14 +101,14 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
     eventsByBill.set(e.bill_id, arr);
   }
 
-  // Group everything per person, so each person gets one email and at most
-  // one text no matter how many bills or changes there were.
-  type Bundle = { email: DigestBillUpdate[]; sms: string[] };
+  // Group everything per person, so each person gets one email no matter
+  // how many bills or changes there were.
+  type Bundle = { email: DigestBillUpdate[] };
   const bundles = new Map<string, Bundle>();
   for (const t of trackers ?? []) {
     const evs = eventsByBill.get(t.bill_id);
     if (!evs || evs.length === 0) continue;
-    const b = bundles.get(t.user_id) ?? { email: [], sms: [] };
+    const b = bundles.get(t.user_id) ?? { email: [] };
     const title = (Array.isArray(evs[0].bills) ? evs[0].bills[0]?.title : evs[0].bills?.title) ?? t.bill_id;
     if (t.notify_email) {
       b.email.push({
@@ -113,10 +117,6 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
         citation: citationFor(t.bill_id),
         changes: evs.map((e) => ({ summary: e.summary, type: e.event_type, date: e.action_date ?? String(e.occurred_at).slice(0, 10) })),
       });
-    }
-    if (t.notify_sms) {
-      const lead = evs.find((e) => e.event_type === "status_change") ?? evs[evs.length - 1];
-      b.sms.push(`${citationFor(t.bill_id)}: ${lead.summary}`);
     }
     bundles.set(t.user_id, b);
   }
@@ -144,34 +144,22 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
         }
       }
     }
-
-    if (bundle.sms.length > 0 && profile.phone && smsOn) {
-      const body =
-        bundle.sms.length === 1
-          ? bundle.sms[0]
-          : `${bundle.sms.length} bills moved: ${bundle.sms.slice(0, 3).join(" | ")}${bundle.sms.length > 3 ? " | ..." : ""}`;
-      try {
-        await sendSms(profile.phone, `Bill Tracker: ${body}`.slice(0, 290) + " Reply STOP to stop.");
-        smsSent++;
-      } catch (err) {
-        sendFailures++;
-        console.error("notify: sms send failed", err);
-      }
-    }
   }
 
-  // The bell (and push, for people who turned it on): one notification per
-  // person per bill that moved, for everyone following it.
-  let notifications: { created: number; pushed: number } | null = null;
-  try {
-    notifications = await notify(admin, billNotifications(trackers ?? [], eventsByBill));
-  } catch (err) {
-    console.error("notify: notifications failed", err);
-  }
+  // The bell, push and texts, for changes the hourly check hasn't already
+  // sent: one notification per person per bill, at most one text each.
+  const quick = list.filter((e) => !e.instant_sent_at);
+  const sent = await sendQuickAlerts(admin, quick, trackers ?? []);
+  const notifications = sent.notifications;
+  smsSent += sent.smsSent;
+  sendFailures += sent.sendFailures;
 
   // Close out the whole batch in one write.
   if (list.length > 0) {
-    await admin.from("bill_events").update({ notified_at: new Date().toISOString() }).in("id", list.map((e) => e.id));
+    const stamp = new Date().toISOString();
+    const ids = list.map((e) => e.id);
+    const { error: stampError } = await admin.from("bill_events").update({ notified_at: stamp, instant_sent_at: stamp }).in("id", ids);
+    if (stampError) await admin.from("bill_events").update({ notified_at: stamp }).in("id", ids);
   }
 
   // Weekly discovery digest, Mondays (UTC), folded into this cron rather

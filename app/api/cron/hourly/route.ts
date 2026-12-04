@@ -1,0 +1,70 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/server";
+import { deadline } from "@/lib/batch";
+import { startJobRun, finishJobRun } from "@/lib/jobLog";
+import { syncMaryland } from "@/lib/marylandSync";
+import { pollFederalBills } from "@/lib/billPoll";
+import { deliverInstantAlerts } from "@/lib/billAlerts";
+
+// The hourly weekday check. Vercel's free plan allows only two daily
+// scheduled jobs, so this one is started by Supabase's own scheduler
+// (pg_cron) instead - see supabase/setup/hourly-checks.sql. It works the
+// same on any host.
+//
+// Each run: Maryland bills (one LegiScan lookup plus one per changed tracked
+// bill), then tracked federal bills not checked in the last 45 minutes, then
+// the bell, push alerts and texts for anything that changed. The email
+// summary still goes out once, in the morning.
+export const maxDuration = 60;
+
+const BUDGET_MS = 50_000;
+// Leave this much for sending alerts after the checks.
+const ALERT_RESERVE_MS = 8_000;
+
+export async function GET(req: NextRequest) {
+  const auth = req.headers.get("authorization");
+  const querySecret = req.nextUrl.searchParams.get("secret");
+  const authorized = !!process.env.CRON_SECRET && (auth === `Bearer ${process.env.CRON_SECRET}` || querySecret === process.env.CRON_SECRET);
+  if (!authorized) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+
+  const clock = deadline(BUDGET_MS);
+  const admin = createAdminClient();
+  const runId = await startJobRun(admin, "hourly");
+
+  try {
+    // Each step is wrapped so one source being down never blocks the others.
+    let maryland: Awaited<ReturnType<typeof syncMaryland>> | { error: string } | null = null;
+    try {
+      maryland = await syncMaryland(admin, { ...clock, remainingMs: () => clock.remainingMs() - 25_000 });
+    } catch (err: any) {
+      console.error("hourly: maryland sync failed", err);
+      maryland = { error: String(err?.message ?? err) };
+    }
+
+    let federal: Awaited<ReturnType<typeof pollFederalBills>> | { error: string } | null = null;
+    try {
+      federal = await pollFederalBills(admin, clock, { recheckHours: 0.75, maxUntracked: 0, reserveMs: ALERT_RESERVE_MS });
+    } catch (err: any) {
+      console.error("hourly: federal check failed", err);
+      federal = { error: String(err?.message ?? err) };
+    }
+
+    let alerts: Awaited<ReturnType<typeof deliverInstantAlerts>> | { error: string } | null = null;
+    try {
+      alerts = await deliverInstantAlerts(admin);
+    } catch (err: any) {
+      console.error("hourly: alerts failed", err);
+      alerts = { error: String(err?.message ?? err) };
+    }
+
+    const summary = { maryland, federal, alerts, ms: clock.elapsedMs() };
+    const failures = [maryland, federal, alerts].filter((s) => s && "error" in s).map((s: any) => s.error);
+    await finishJobRun(admin, runId, { ok: failures.length === 0, summary, error: failures.length ? failures.join("; ") : null });
+    return NextResponse.json(summary);
+  } catch (err: any) {
+    const message = String(err?.message ?? err);
+    console.error("hourly: run failed", err);
+    await finishJobRun(admin, runId, { ok: false, error: message });
+    return NextResponse.json({ error: "hourly check failed", detail: message }, { status: 500 });
+  }
+}

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { buildNewBillRow } from "@/lib/billRefresh";
+import { isMarylandBillId } from "@/lib/maryland";
+import { buildMarylandBillRow } from "@/lib/marylandSync";
 
 // Calls outside services; Vercel's short default limit can cut it off.
 export const maxDuration = 30;
@@ -34,7 +36,16 @@ export async function POST(req: NextRequest) {
 
   if (!existing) {
     let row: Record<string, unknown>;
-    try {
+    if (type.startsWith("md")) {
+      // Maryland General Assembly bill (id like mdhb-1234-2027), from LegiScan.
+      if (!isMarylandBillId(id)) return NextResponse.json({ error: "That doesn't look like a Maryland bill number." }, { status: 400 });
+      try {
+        row = await buildMarylandBillRow(createAdminClient(), id);
+      } catch (err: any) {
+        console.error("LegiScan fetch failed", err);
+        return NextResponse.json({ error: String(err?.message ?? "Couldn't reach LegiScan. Try again in a minute.") }, { status: 502 });
+      }
+    } else try {
       row = await buildNewBillRow(congressNum, type, number);
     } catch (err) {
       console.error("congress.gov fetch failed", err);

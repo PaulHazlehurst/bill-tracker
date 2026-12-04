@@ -10,6 +10,7 @@ export const PAGES = [
   { name: "clients", path: "/clients" },
   { name: "client", path: "/clients/c1" },
   { name: "bill", path: "/bill/hr-2407-119", speed: true },
+  { name: "maryland-bill", path: "/bill/mdhb-123-2027" },
   { name: "congress", path: "/legislators" },
   { name: "team", path: "/team" },
   { name: "notifications", path: "/notifications" },

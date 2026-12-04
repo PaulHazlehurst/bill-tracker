@@ -13,7 +13,7 @@ import { Resend } from "resend";
 
 type Admin = any;
 
-export type JobName = "poll" | "notify";
+export type JobName = "poll" | "notify" | "hourly";
 
 export type JobRun = {
   job: string;
@@ -27,6 +27,7 @@ export type JobRun = {
 export const JOB_LABELS: Record<JobName, string> = {
   poll: "Morning check of congress.gov",
   notify: "Alerts, discovery and reports",
+  hourly: "Hourly check (Maryland bills, quick alerts)",
 };
 
 /** Records the start of a run. Returns the row id, or null if logging isn't set up. */
@@ -66,7 +67,9 @@ export function assessJob(runs: JobRun[], job: JobName, now: Date, opts: { maxAg
   const label = JOB_LABELS[job];
   const ageHours = (now.getTime() - new Date(last.started_at).getTime()) / 3_600_000;
   if (ageHours > maxAgeHours) {
-    return `${label} hasn't run since ${formatWhen(last.started_at)}. Vercel may have paused the scheduled job.`;
+    return job === "hourly"
+      ? `${label} hasn't run since ${formatWhen(last.started_at)}. Check the schedule in Supabase (Integrations, Cron).`
+      : `${label} hasn't run since ${formatWhen(last.started_at)}. Vercel may have paused the scheduled job.`;
   }
   if (!last.finished_at) {
     const ageMinutes = ageHours * 60;

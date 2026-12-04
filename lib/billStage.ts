@@ -100,8 +100,9 @@ export const TERMINAL_STAGES = new Set(["enacted", "agreed", "vetoed", "failed"]
 
 // Simple resolutions (one chamber) are finished once that chamber agrees;
 // concurrent resolutions once both do. They never go to the President.
-const SIMPLE_RES = new Set(["hres", "sres"]);
-const CONCURRENT_RES = new Set(["hconres", "sconres"]);
+const SIMPLE_RES = new Set(["hres", "sres", "mdhr", "mdsr"]);
+// Maryland joint resolutions pass both chambers but don't go to the Governor.
+const CONCURRENT_RES = new Set(["hconres", "sconres", "mdhj", "mdsj"]);
 
 type Milestone = { date: string | null; text: string };
 
@@ -150,7 +151,8 @@ const CODE = {
 };
 
 export function originChamberFor(billType: string): "House" | "Senate" {
-  return billType.toLowerCase().startsWith("s") ? "Senate" : "House";
+  // Maryland types are "mdhb", "mdsb", ... (the House of Delegates counts as the House).
+  return billType.toLowerCase().replace(/^md/, "").startsWith("s") ? "Senate" : "House";
 }
 
 /** Stage from one line of action text. Only a fallback - see stageFromActions. */
@@ -263,7 +265,7 @@ export function routeStations(stage: string, billType: string): Station[] {
     ? ["Introduced", "Committee", origin, "Agreed to"]
     : isConcurrent
       ? ["Introduced", "Committee", origin, other, "Agreed to"]
-      : ["Introduced", "Committee", origin, other, "President", "Law"];
+      : ["Introduced", "Committee", origin, other, type.startsWith("md") ? "Governor" : "President", "Law"];
 
   // How many stations are complete for this stage.
   let reached: number;
