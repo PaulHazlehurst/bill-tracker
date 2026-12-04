@@ -25,7 +25,7 @@ export async function GET() {
       .from("bill_events")
       .select("bill_id")
       .in("bill_id", allIds.slice(0, 500))
-      .in("event_type", ["status_change", "new_action", "text_published", "cbo_published"])
+      .in("event_type", ["status_change", "new_action", "text_published", "cbo_published", "hearing_scheduled", "fiscal_note"])
       .gte("occurred_at", since);
     for (const e of (ev as any[]) ?? []) moved.add(e.bill_id);
   }

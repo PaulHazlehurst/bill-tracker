@@ -1,3 +1,8 @@
 
 # Screenshot and speed check output
 /e2e-out
+
+# Installed packages and build output
+node_modules/
+.next/
+*.tsbuildinfo

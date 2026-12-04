@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { TrendingUp, FileText, Users, ScrollText, Calculator, BookOpen, ArrowRight } from "lucide-react";
+import { TrendingUp, FileText, Users, ScrollText, Calculator, BookOpen, ArrowRight, CalendarDays } from "lucide-react";
 import { citationFor, formatDate, EVENT_TYPE_LABELS } from "@/lib/billMeta";
 import { eventDate, type BillEventRow } from "@/lib/events";
 import { AnimatedNumber } from "@/components/Motion";
@@ -14,10 +14,12 @@ const ICONS: Record<string, any> = {
   text_published: ScrollText,
   cbo_published: Calculator,
   summary_published: BookOpen,
+  hearing_scheduled: CalendarDays,
+  fiscal_note: Calculator,
 };
 
 // What matters most comes first in the catch-up list.
-const WEIGHT: Record<string, number> = { status_change: 5, cbo_published: 4, text_published: 3, summary_published: 3, new_action: 2, cosponsor_change: 1 };
+const WEIGHT: Record<string, number> = { status_change: 5, hearing_scheduled: 5, cbo_published: 4, fiscal_note: 4, text_published: 3, summary_published: 3, new_action: 2, cosponsor_change: 1 };
 
 function kindOf(type: string): "move" | "action" | "people" | "doc" {
   if (type === "status_change") return "move";

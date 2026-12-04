@@ -8,6 +8,7 @@
 
 import { citationFor, congressForDate, daysSince } from "@/lib/billMeta";
 import { QUIET_DAYS, stageRank } from "@/lib/billStage";
+import { isMarylandBillId, marylandSessionOver } from "@/lib/maryland";
 
 export type Stance = "support" | "oppose" | "watching" | "none" | "split";
 export type Momentum = "moving" | "slowing" | "quiet" | "law" | "stopped";
@@ -79,8 +80,13 @@ export function stanceFor(positions: (string | null | undefined)[]): Stance {
 export function momentumFor(stage: string | null | undefined, latestActionDate: string | null | undefined, billId?: string, now = new Date()): Momentum {
   if (stage === "enacted" || stage === "agreed") return "law";
   if (stage === "vetoed" || stage === "failed") return "stopped";
-  const congress = Number(billId?.split("-").pop());
-  if (Number.isFinite(congress) && congress > 0 && congress < congressForDate(now)) return "stopped";
+  if (billId && isMarylandBillId(billId)) {
+    // Maryland bills that hadn't cleared both chambers die when the session ends in April.
+    if (marylandSessionOver(billId, now) && stageRank(stage) < stageRank("passed_both")) return "stopped";
+  } else {
+    const congress = Number(billId?.split("-").pop());
+    if (Number.isFinite(congress) && congress > 0 && congress < congressForDate(now)) return "stopped";
+  }
   const days = daysSince(latestActionDate);
   if (days === null || days > QUIET_DAYS) return "quiet";
   return days <= MOVING_DAYS ? "moving" : "slowing";

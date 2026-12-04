@@ -69,6 +69,7 @@ here needs a terminal - just type the name, paste the value.
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API → service_role key |
 | `CONGRESS_API_KEY` | Your congress.gov API key |
 | `NEXT_PUBLIC_APP_URL` | Your site's address, e.g. `https://your-app.vercel.app`. Links inside alert emails use it. |
+| `LEGISCAN_API_KEY` | Optional. Free key from legiscan.com/legiscan. Turns on Maryland General Assembly bills, see "Turning on Maryland bills" below. |
 | `OPEN_STATES_API_KEY` | Optional. Free key from open.pluralpolicy.com. Turns on the state bill search on the Drug boards page. |
 | `COURTLISTENER_API_TOKEN` | Optional. Free token from a courtlistener.com account (Profile, API). Lets the Drug boards page check court cases about the boards for new filings. |
 | `ALERT_EMAIL` | Optional. Who gets an email if a scheduled run fails or stops running. Leave blank to alert team owners. Several addresses can be separated by commas. |
@@ -113,10 +114,14 @@ Each job is logged, and each checks that the other one ran: if a run fails,
 stops partway, or doesn't happen, `ALERT_EMAIL` (or the team owners) get one
 email about it. The last few runs are listed on the **Data sources** page.
 
-Vercel's free plan only allows cron jobs to run once a day - that's why it's
-daily and not hourly. If you later want faster updates, either upgrade to
-Vercel Pro (removes that limit) and edit the schedule in `vercel.json`, or
-tell me and I'll show you a free workaround using an external scheduler.
+Vercel's free plan only allows cron jobs to run once a day, so a third job,
+**the hourly check** (`/api/cron/hourly`), is started by Supabase's own free
+scheduler instead (see "Turning on the hourly check" below). On weekdays,
+from about 7 a.m. to 9 p.m. Eastern, it checks Maryland bills and every
+tracked federal bill, then sends the bell, push alerts and texts for anything
+that changed, so a floor vote or a newly scheduled hearing reaches people
+within the hour. The email summary still goes out once, in the morning, so
+inboxes don't fill up.
 
 **To trigger a check manually** (useful for testing, or right after you add
 your first tracked bill): visit this URL directly in your browser, swapping
@@ -127,6 +132,41 @@ https://your-app.vercel.app/api/cron/poll?secret=YOUR_CRON_SECRET
 ```
 
 You should see a small JSON response like `{"polled":1,"changed":0}`.
+
+## Turning on the hourly check
+
+1. Run `supabase/migrations/0009_maryland_bills.sql` in Supabase → SQL Editor
+   (if you haven't already).
+2. Open `supabase/setup/hourly-checks.sql`, put your app's address and your
+   `CRON_SECRET` in the two spots marked at the top, and run it in the SQL Editor.
+3. Check it: Supabase → Integrations → Cron → Jobs lists three
+   `bill-tracker-...` jobs. After the next hour, the app's **Data sources**
+   page shows "Hourly check ... last run".
+
+To run it by hand: `https://your-app.vercel.app/api/cron/hourly?secret=YOUR_CRON_SECRET`.
+
+## Turning on Maryland bills
+
+Maryland General Assembly bills come from LegiScan, which publishes the
+legislature's data in a form the app can read. The data is licensed CC BY
+4.0, so Maryland pages credit it.
+
+1. Create a free account at legiscan.com, then go to legiscan.com/legiscan and
+   generate an API key. The free key allows 30,000 lookups a month; the app
+   uses roughly 400 in a busy month (one per hourly check, plus one each time a
+   tracked bill changes).
+2. Add `LEGISCAN_API_KEY` in your hosting settings and redeploy.
+3. Run `supabase/migrations/0009_maryland_bills.sql` and turn on the hourly
+   check (above). The first check loads the whole session's bill list.
+4. In the app, **Track a bill** now has a **Maryland** tab. Search by topic
+   or type a number like `HB 1234`.
+
+What you get for a Maryland bill: its stage (committee, passed the House of
+Delegates or Senate, passed both, signed), every action, hearing dates with
+an alert as soon as one is scheduled, sponsors, the committee it's in, and
+links to the bill text, fiscal and policy notes and amendments on the
+legislature's own site. Positions, clients, team notes and contacts work the
+same as for federal bills.
 
 ## Turning on email
 
@@ -246,11 +286,15 @@ stopped running. Anything that needs attention comes with the fix.
 
 ## Known limits
 
-- Bill search covers the 119th Congress: the full text of every published bill (GovInfo) plus
+- Federal bill search covers the current Congress: the full text of every published bill (GovInfo) plus
   the ~500 most recently updated bills on congress.gov. Brand-new bills can take a few days to
   appear in GovInfo's full-text index; until then they're found by title.
-- The morning check runs once a day (Vercel's free plan allows daily scheduled jobs). Any bill
-  page has a **Check now** button for an immediate re-check.
+- Without the hourly check turned on, bills are checked once a day (Vercel's free plan allows
+  daily scheduled jobs). Any bill page has a **Check now** button for an immediate re-check.
+- Maryland: only the regular session is covered (not special sessions). Witness sign-up and
+  written testimony deadlines are set by each committee and aren't in the data, so the bill page
+  links to the official page for those. Maryland search looks at bill titles and descriptions,
+  not the full text.
 - No self-service way to transfer team ownership yet.
 - Week ahead covers committee meetings (both chambers) and the House floor. The Senate doesn't
   publish its floor schedule in advance in a form the app can read.

@@ -288,7 +288,7 @@ function RowMenu({
             </>
           )}
           <a className="menu-item" href={publicBillUrl(row.bill_id)} target="_blank" rel="noreferrer">
-            <ExternalLink size={15} /> View on congress.gov
+            <ExternalLink size={15} /> {row.bill_id.startsWith("md") ? "View official record" : "View on congress.gov"}
           </a>
           {editable && (
             <button className="menu-item menu-danger" onClick={() => { setOpen(false); onUntrack(); }}>

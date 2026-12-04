@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { formatDate, parseVoteInfo, citationFor, publicBillUrl, explainAction } from "@/lib/billMeta";
+import { isMarylandBillId } from "@/lib/maryland";
 import RouteLine, { StagePill } from "@/components/ui/RouteLine";
 import { BrandMark } from "@/components/Sidebar";
 import ExpandableText from "@/components/ExpandableText";
@@ -49,7 +50,8 @@ export default function PublicBillSharePage() {
 
   const vote = bill?.latest_action ? parseVoteInfo(bill.latest_action) : null;
   const sponsor = bill?.raw_snapshot?.sponsors?.[0];
-  const plain = bill ? explainAction(bill.latest_action, bill.bill_type) : null;
+  // The plain-English explainer is written for Congress, so Maryland bills skip it.
+  const plain = bill && !isMarylandBillId(bill.id) ? explainAction(bill.latest_action, bill.bill_type) : null;
 
   return (
     <div className="share">
@@ -68,7 +70,7 @@ export default function PublicBillSharePage() {
             <div className="bill-hero-meta">
               <span className="cite cite-lg">{citationFor(bill.bill_type, bill.bill_number)}</span>
               <StagePill stage={bill.status_stage} />
-              <span className="meta-item">{bill.congress}th Congress</span>
+              <span className="meta-item">{isMarylandBillId(bill.id) ? `Maryland General Assembly, ${bill.congress} session` : `${bill.congress}th Congress`}</span>
             </div>
             <h1 className="bill-title">{bill.title}</h1>
             {sponsor?.fullName && <p className="bill-sponsor">Sponsored by <strong>{sponsor.fullName}</strong></p>}
@@ -100,7 +102,11 @@ export default function PublicBillSharePage() {
               </section>
             )}
 
-            <a href={publicBillUrl(bill.id)} target="_blank" rel="noreferrer" className="btn btn-secondary">Read the full bill on congress.gov</a>
+            {isMarylandBillId(bill.id) ? (
+              <a href={bill.congress_url ?? publicBillUrl(bill.id)} target="_blank" rel="noreferrer" className="btn btn-secondary">Read the full bill on the official site</a>
+            ) : (
+              <a href={publicBillUrl(bill.id)} target="_blank" rel="noreferrer" className="btn btn-secondary">Read the full bill on congress.gov</a>
+            )}
 
             <section className="share-cta">
               <h2>Follow bills like this one</h2>

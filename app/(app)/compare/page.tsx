@@ -127,7 +127,7 @@ export default function ComparePage() {
                   {meta && meta.cboCostEstimates.length > 0 && <div className="compare-row"><dt>CBO estimate</dt><dd>Published</dd></div>}
                 </dl>
 
-                <a href={publicBillUrl(bill.id)} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm compare-link">View on congress.gov</a>
+                <a href={publicBillUrl(bill.id)} target="_blank" rel="noreferrer" className="btn btn-ghost btn-sm compare-link">{bill.id.startsWith("md") ? "View official record" : "View on congress.gov"}</a>
               </div>
             );
           })}

@@ -48,7 +48,7 @@ export const REFRESH_COLUMNS =
 
 export type NewEvent = {
   bill_id: string;
-  event_type: "status_change" | "new_action" | "cosponsor_change" | "text_published" | "cbo_published" | "summary_published";
+  event_type: "status_change" | "new_action" | "cosponsor_change" | "text_published" | "cbo_published" | "summary_published" | "hearing_scheduled" | "fiscal_note";
   summary: string;
   cosponsor_delta?: number;
   action_date?: string | null;

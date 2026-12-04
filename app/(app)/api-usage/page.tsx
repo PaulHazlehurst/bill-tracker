@@ -17,6 +17,7 @@ const SERVICES = [
   { key: "congress_gov", name: "congress.gov", limit: "5,000 requests an hour" },
   { key: "govinfo_gov", name: "GovInfo", limit: "Shares the congress.gov hourly allowance (same api.data.gov key)" },
   { key: "lda_gov", name: "LDA.gov lobbying data", limit: null },
+  { key: "legiscan_md", name: "LegiScan (Maryland bills)", limit: "30,000 lookups a month on the free key" },
   { key: "federal_register", name: "Federal Register", limit: "No published limit" },
   { key: "news_feed", name: "Google News feed", limit: "Public feed, no published limit" },
   { key: "rss_feed", name: "Newsroom RSS feeds", limit: "Public feeds, cached for an hour" },

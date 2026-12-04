@@ -25,6 +25,8 @@ import BillLobbyingSection from "@/components/BillLobbyingSection";
 import BillRecordSection from "@/components/BillRecordSection";
 import TextChanges from "@/components/TextChanges";
 import BillClients from "@/components/BillClients";
+import MarylandBillView from "@/components/MarylandBillView";
+import { isMarylandBillId } from "@/lib/maryland";
 import {
   ArrowLeft, ExternalLink, Printer, Share2, Check, Plus, RefreshCw, Mail, MessageSquare, ChevronDown, HelpCircle, Landmark,
 } from "lucide-react";
@@ -92,7 +94,16 @@ function Explainer({ text, billType }: { text: string | null | undefined; billTy
   );
 }
 
+// Maryland General Assembly bills (ids like mdhb-1234-2027) have their own
+// page; everything else here is the federal (congress.gov) bill page.
 export default function BillDetailPage() {
+  const params = useParams();
+  const billId = params.id as string;
+  if (isMarylandBillId(billId)) return <MarylandBillView key={billId} billId={billId} />;
+  return <CongressBillPage key={billId} />;
+}
+
+function CongressBillPage() {
   const supabase = createClient();
   const router = useRouter();
   const params = useParams();

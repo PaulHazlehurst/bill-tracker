@@ -64,6 +64,12 @@ export const MIGRATIONS: Migration[] = [
     name: "Following regulations",
     unlocks: "Follow a regulation as a team (Following, Writing a comment, Comment sent) and get reminded before comment periods close.",
   },
+  {
+    id: "0009",
+    file: "supabase/migrations/0009_maryland_bills.sql",
+    name: "Maryland bills and hourly alerts",
+    unlocks: "Search and track Maryland General Assembly bills with hearing dates, and phone alerts and texts within the hour instead of the next morning.",
+  },
 ];
 
 /** Splits the list into what's been run and what hasn't, given the ids the database reports. */

@@ -36,6 +36,8 @@ export const EVENT_TYPE_ICONS: Record<string, string> = {
   text_published: "scroll",
   cbo_published: "calculator",
   summary_published: "book",
+  hearing_scheduled: "calendar",
+  fiscal_note: "calculator",
 };
 
 export const EVENT_TYPE_LABELS: Record<string, string> = {
@@ -45,6 +47,8 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   text_published: "New text",
   cbo_published: "CBO estimate",
   summary_published: "CRS summary",
+  hearing_scheduled: "Hearing",
+  fiscal_note: "Fiscal note",
 };
 
 // Stage labels/order live in lib/billStage.ts; re-exported here so existing
@@ -53,6 +57,8 @@ export { STAGE_LABELS, STAGE_ORDER, STAGE_SHORT } from "@/lib/billStage";
 
 const CITATION_PREFIX: Record<string, string> = {
   hr: "H.R.", s: "S.", hjres: "H.J.Res.", sjres: "S.J.Res.", hconres: "H.Con.Res.", sconres: "S.Con.Res.", hres: "H.Res.", sres: "S.Res.",
+  // Maryland General Assembly (ids like mdhb-1234-2027, see lib/maryland.ts)
+  mdhb: "MD HB", mdsb: "MD SB", mdhj: "MD HJ", mdsj: "MD SJ", mdhr: "MD HR", mdsr: "MD SR",
 };
 
 /** "hr-1234-119" -> "H.R. 1234". Also accepts (type, number). */
@@ -78,9 +84,10 @@ export function congressForDate(d: Date = new Date()): number {
   return (firstYear - 1789) / 2 + 1;
 }
 
-/** Public congress.gov page for a bill id like "hr-1234-119". */
+/** Public congress.gov page for a bill id like "hr-1234-119" (LegiScan's page for a Maryland bill). */
 export function publicBillUrl(billId: string): string {
   const [type, num, cong] = billId.split("-");
+  if (/^md(hb|sb|hj|sj|hr|sr)$/.test(type ?? "")) return `https://legiscan.com/MD/bill/${type.slice(2).toUpperCase()}${num}/${cong}`;
   const slug: Record<string, string> = {
     hr: "house-bill", s: "senate-bill", hjres: "house-joint-resolution", sjres: "senate-joint-resolution",
     hconres: "house-concurrent-resolution", sconres: "senate-concurrent-resolution", hres: "house-resolution", sres: "senate-resolution",
