@@ -78,7 +78,10 @@ export default function BillList({
   onBulkUntrack,
   animate = false,
   teamMode = false,
+  owners,
 }: {
+  /** bill id -> who handles it for the team (migration 0013). */
+  owners?: Record<string, { id: string; name: string }>;
   rows: TableRow[];
   /** On a team: the position menu sets the team's one position (migration 0011). */
   teamMode?: boolean;
@@ -187,6 +190,7 @@ export default function BillList({
                   <StagePill stage={b.status_stage} />
                   {isFresh && <span className="flag flag-fresh">New activity</span>}
                   {flag?.kind === "quiet" && <span className="flag flag-quiet" title={`No action in ${flag.days} days`}>Quiet {Math.round(flag.days / 30)} mo</span>}
+                  {owners?.[row.bill_id] && <span className="flag flag-owner" title="Handles this bill for the team">{owners[row.bill_id].id === selfId ? "You're handling" : `Handled by ${owners[row.bill_id].name}`}</span>}
                   {flag?.kind === "ended" && <span className="flag flag-quiet" title="It didn't pass before the session ended, so it can't move again.">{flag.label}</span>}
                 </div>
                 <Link href={`/bill/${row.bill_id}`} className="bill-row-title">{b.title}</Link>

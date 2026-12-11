@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
 import { buildNewBillRow, nextPollAt } from "@/lib/billRefresh";
 import { billIdFromCitation, congressForDate } from "@/lib/billMeta";
+import { isMarylandBillId, marylandBillId, parseMarylandNumber } from "@/lib/maryland";
+import { buildMarylandBillRow } from "@/lib/marylandSync";
 
 export const maxDuration = 30;
 
@@ -22,13 +24,28 @@ export async function POST(req: NextRequest, props: { params: Promise<{ id: stri
   if (!(await canAccess(supabase, params.id))) return NextResponse.json({ error: "Client not found." }, { status: 404 });
 
   const body = await req.json().catch(() => ({}));
-  const billId: string | null = typeof body.billId === "string" && BILL_ID.test(body.billId) ? body.billId : typeof body.citation === "string" ? billIdFromCitation(body.citation, congressForDate()) : null;
-  if (!billId) return NextResponse.json({ error: "Enter a bill number like H.R. 1234 or S. 56." }, { status: 400 });
+  let billId: string | null = typeof body.billId === "string" && (BILL_ID.test(body.billId) || isMarylandBillId(body.billId)) ? body.billId : typeof body.citation === "string" ? billIdFromCitation(body.citation, congressForDate()) : null;
+  // Maryland: "HB 12", "MD SB 5" -> the current session's bill.
+  if (!billId && typeof body.citation === "string" && parseMarylandNumber(body.citation.replace(/^\s*md\s*/i, ""))) {
+    const { data: latest } = await supabase.from("md_bills").select("session_year").order("session_year", { ascending: false }).limit(1);
+    const year = latest?.[0]?.session_year;
+    if (year) billId = marylandBillId(body.citation.replace(/^\s*md\s*/i, ""), year);
+  }
+  if (!billId) return NextResponse.json({ error: "Enter a bill number like H.R. 1234, S. 56 or (Maryland) HB 12." }, { status: 400 });
   const position = POSITIONS.has(body.position) ? body.position : "watching";
 
   // Make sure we have the bill (it may never have been opened in the app).
   const { data: existing } = await supabase.from("bills").select("id").eq("id", billId).maybeSingle();
-  if (!existing) {
+  if (!existing && isMarylandBillId(billId)) {
+    try {
+      const admin = createAdminClient();
+      const row = await buildMarylandBillRow(admin, billId);
+      const { error } = await admin.from("bills").insert({ ...row, poll_priority: "dormant" });
+      if (error && error.code !== "23505") return NextResponse.json({ error: error.message }, { status: 500 });
+    } catch (err: any) {
+      return NextResponse.json({ error: String(err?.message ?? "Couldn't reach LegiScan for that Maryland bill.") }, { status: 404 });
+    }
+  } else if (!existing) {
     const m = billId.match(BILL_ID)!;
     try {
       const row = await buildNewBillRow(Number(m[3]), m[1], Number(m[2]));

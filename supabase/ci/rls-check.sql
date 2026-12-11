@@ -284,6 +284,41 @@ begin
 end $$;
 delete from public.testimony_deadlines;
 
+-- Bill owners: only someone on your own team, only your team sees it.
+-- Client activity log: same as the client's other tables.
+do $$
+declare n int;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  set local role authenticated;
+  begin
+    insert into public.bill_owners (organization_id, bill_id, owner_id, assigned_by) values ('10000000-0000-0000-0000-00000000000a', 'hr-1-119', '00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-00000000000a');
+    raise exception 'LEAK: team A assigned a bill to someone on team B';
+  exception when insufficient_privilege then null;
+  end;
+  insert into public.bill_owners (organization_id, bill_id, owner_id, assigned_by) values ('10000000-0000-0000-0000-00000000000a', 'hr-1-119', '00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000a');
+  begin
+    insert into public.client_activities (client_id, occurred_on, kind, summary) values ('20000000-0000-0000-0000-00000000000b', '2027-01-10', 'call', 'planted');
+    raise exception 'LEAK: team A logged activity on team B''s client';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', true);
+  set local role authenticated;
+  select count(*) into n from public.bill_owners; if n <> 0 then raise exception 'LEAK: team B sees team A''s bill owners'; end if;
+  insert into public.client_activities (client_id, occurred_on, kind, summary) values ('20000000-0000-0000-0000-00000000000b', '2027-01-10', 'meeting', 'B met the client');
+  reset role;
+
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  set local role authenticated;
+  select count(*) into n from public.client_activities; if n <> 0 then raise exception 'LEAK: team A sees team B''s client log'; end if;
+  reset role;
+end $$;
+delete from public.bill_owners;
+delete from public.client_activities;
+
 -- Leave the throwaway database as it was.
 delete from public.clients;
 delete from public.calendar_feeds;

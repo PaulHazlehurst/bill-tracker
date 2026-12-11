@@ -22,6 +22,9 @@ export default function TeamPosition({ billId, tracked }: { billId: string; trac
   const [setBy, setSetBy] = useState<string | null>(null);
   const [setAt, setSetAt] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [team, setTeam] = useState<{ id: string; name: string }[]>([]);
+  const [ownerId, setOwnerId] = useState<string>("");
+  const [ownersReady, setOwnersReady] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +45,18 @@ export default function TeamPosition({ billId, tracked }: { billId: string; trac
             setSetBy(who);
             setSetAt(data.set_at);
           }
+        }
+      }
+      if (onTeam) {
+        // Who handles this bill (migration 0013), and the teammates to pick from.
+        const [{ data: members }, { data: owner, error: ownerError }] = await Promise.all([
+          supabase.from("profiles").select("id, full_name, email").eq("organization_id", profile!.organization_id),
+          supabase.from("bill_owners").select("owner_id").eq("bill_id", billId).maybeSingle(),
+        ]);
+        if (!cancelled) {
+          setTeam(((members as any[]) ?? []).map((m) => ({ id: m.id, name: displayName(m) })).sort((a, b) => a.name.localeCompare(b.name)));
+          setOwnerId(owner?.owner_id ?? "");
+          setOwnersReady(!ownerError);
         }
       }
       if (!found) {
@@ -79,6 +94,24 @@ export default function TeamPosition({ billId, tracked }: { billId: string; trac
     }
   }
 
+  async function changeOwner(next: string) {
+    const before = ownerId;
+    setOwnerId(next);
+    const res = await fetch("/api/bills/owner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ billId, ownerId: next || null }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const body = res ? await res.json().catch(() => ({})) : {};
+      setOwnerId(before);
+      toast(body.error ?? "Couldn't save that. Try again.", "error");
+      return;
+    }
+    const who = team.find((t) => t.id === next)?.name;
+    toast(next ? (next === userId ? "You're handling this bill." : `${who ?? "They"} will handle this bill and has been notified.`) : "Nobody is handling this bill now.", "success");
+  }
+
   return (
     <div className="team-position">
       <label htmlFor={`tp-${billId}`} className="team-position-label">{onTeam ? "Team position" : "Your position"}</label>
@@ -94,6 +127,15 @@ export default function TeamPosition({ billId, tracked }: { billId: string; trac
         </span>
       )}
       {onTeam && !setAt && <span className="team-position-who">One position for the whole team. Anyone can set it.</span>}
+      {onTeam && ownersReady && team.length > 1 && (
+        <>
+          <label htmlFor={`owner-${billId}`} className="team-position-label team-owner-label">Handled by</label>
+          <select id={`owner-${billId}`} className="select" value={ownerId} onChange={(e) => changeOwner(e.target.value)}>
+            <option value="">Nobody yet</option>
+            {team.map((t) => <option key={t.id} value={t.id}>{t.id === userId ? `${t.name} (you)` : t.name}</option>)}
+          </select>
+        </>
+      )}
     </div>
   );
 }

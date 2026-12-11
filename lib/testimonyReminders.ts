@@ -3,9 +3,9 @@
 // push, and email to people who get email alerts), the business day before
 // and the morning it's due.
 //
-// Who hears: everyone on the team who tracks the bill, plus whoever added the
-// deadline. If nobody on the team tracks it, the whole team. Not on a team:
-// the person who added it.
+// Who hears: the teammate who handles the bill (migration 0013), if one is
+// set; otherwise everyone on the team who tracks it, or the whole team if
+// nobody does. Plus whoever added the deadline. Not on a team: that person.
 
 import { Resend } from "resend";
 import { notify } from "@/lib/notifications";
@@ -28,10 +28,11 @@ export async function sendTestimonyReminders(admin: Admin, now = new Date()): Pr
 
   const billIds = Array.from(new Set(reminders.map((r) => r.deadline.bill_id)));
   const orgIds = Array.from(new Set(reminders.map((r) => r.deadline.organization_id).filter(Boolean))) as string[];
-  const [{ data: bills }, { data: members }, { data: trackers }] = await Promise.all([
+  const [{ data: bills }, { data: members }, { data: trackers }, owners] = await Promise.all([
     admin.from("bills").select("id, title").in("id", billIds),
     orgIds.length ? admin.from("profiles").select("id, organization_id, email, email_notifications_enabled").in("organization_id", orgIds) : Promise.resolve({ data: [] }),
     admin.from("tracked_bills").select("bill_id, user_id").in("bill_id", billIds),
+    admin.from("bill_owners").select("organization_id, bill_id, owner_id").in("bill_id", billIds).then((r: any) => (r.error ? [] : (r.data as any[]) ?? [])),
   ]);
   const titles = new Map(((bills as any[]) ?? []).map((b) => [b.id, b.title as string]));
 
@@ -39,7 +40,10 @@ export async function sendTestimonyReminders(admin: Admin, now = new Date()): Pr
   for (const r of reminders) {
     const d = r.deadline;
     let people: string[];
-    if (d.organization_id) {
+    const owner = d.organization_id ? (owners as any[]).find((o) => o.organization_id === d.organization_id && o.bill_id === d.bill_id) : null;
+    if (owner) {
+      people = [owner.owner_id];
+    } else if (d.organization_id) {
       const team = ((members as any[]) ?? []).filter((m) => m.organization_id === d.organization_id).map((m) => m.id);
       const tracking = ((trackers as any[]) ?? []).filter((t) => t.bill_id === d.bill_id && team.includes(t.user_id)).map((t) => t.user_id);
       people = tracking.length ? tracking : team;
