@@ -82,6 +82,12 @@ export const MIGRATIONS: Migration[] = [
     name: "Team positions",
     unlocks: "One position per bill for the whole team, with who set it and when, instead of one per person.",
   },
+  {
+    id: "0012",
+    file: "supabase/migrations/0012_testimony_deadlines.sql",
+    name: "Testimony deadlines",
+    unlocks: "Witness sign-up and written testimony deadlines on bill pages, with reminders, in Week ahead and the calendar feed.",
+  },
 ];
 
 /** Splits the list into what's been run and what hasn't, given the ids the database reports. */

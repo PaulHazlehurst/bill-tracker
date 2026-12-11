@@ -702,3 +702,14 @@
 .team-position { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
 .team-position-label { font-size: 0.85rem; font-weight: 600; color: var(--ink-2); }
 .team-position-who { font-size: 0.85rem; color: var(--ink-3, var(--ink-2)); }
+
+/* Testimony deadlines on a Maryland bill page (components/TestimonyDeadlines.tsx) */
+.td-starts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.td-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px 12px; margin-top: 12px; align-items: end; }
+.td-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--ink-2); }
+.td-form .td-note { grid-column: 1 / -1; }
+.td-actions { display: flex; gap: 8px; grid-column: 1 / -1; }
+.td-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.td-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; }
+.td-list li.is-done .td-what { text-decoration: line-through; color: var(--ink-3); }
+.td-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 0.9rem; }

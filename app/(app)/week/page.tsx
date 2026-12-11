@@ -11,7 +11,8 @@ import { useUI } from "@/components/UIProvider";
 import { citationFor, formatDate, timeAgo } from "@/lib/billMeta";
 import { FLOOR_CATEGORY_LABELS, addDays } from "@/lib/houseFloor";
 import { reasonsFor, type WeekView, type WeekEvent, type FloorView } from "@/lib/weekAhead";
-import type { Deadline, BoardItem } from "@/lib/weekData";
+import type { Deadline, BoardItem, TestimonyItem } from "@/lib/weekData";
+import { TESTIMONY_KIND_LABELS, type TestimonyKind } from "@/lib/testimony";
 import { STATE_NAMES } from "@/lib/drugBoards";
 import { CalendarPlus, ChevronLeft, ChevronRight, Mail, RefreshCw, Video, FileText, ExternalLink, X, Copy, Check, CalendarDays } from "lucide-react";
 
@@ -23,6 +24,7 @@ type WeekResponse = {
   headline: string;
   deadlines: Deadline[];
   boardItems?: BoardItem[];
+  testimony?: TestimonyItem[];
   bills: Record<string, { title: string; stage: string; type: string }>;
   hasTopics: boolean;
   trackedCount: number;
@@ -178,6 +180,28 @@ export default function WeekAheadPage() {
         <div className="settle">
           <div className="wk-top">
             {(data.view.floor.length > 0 || (isThisWeek && data.floorFetchedAt)) && <FloorBand items={data.view.floor} bills={data.bills} scope={scope} source={data.floorSource} />}
+            {(data.testimony ?? []).filter((t) => !t.done).length > 0 && (
+              <section className="card wk-deadlines-card">
+                <h2 className="card-title">Testimony deadlines</h2>
+                <p className="card-sub">Witness sign-up and written testimony your team added on bill pages.</p>
+                <ul className="wk-deadlines">
+                  {(data.testimony ?? []).filter((t) => !t.done).slice(0, 6).map((t) => {
+                    const left = daysUntil(t.due);
+                    return (
+                      <li key={t.id} className={left <= 1 ? "is-soon" : ""}>
+                        <Link href={`/bill/${t.billId}`}>
+                          <span className="wk-dl-top">
+                            <span className="wk-dl-title">{citationFor(t.billId)}: {TESTIMONY_KIND_LABELS[t.kind as TestimonyKind] ?? "Deadline"}</span>
+                            <span className="wk-dl-left">{left <= 0 ? "Today" : left === 1 ? "Tomorrow" : `${left} days`}</span>
+                          </span>
+                          <span className="wk-dl-meta">{[data.bills[t.billId]?.title, `due ${formatDate(t.due)}${t.time ? `, ${t.time}` : ""}`].filter(Boolean).join(". ")}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            )}
             <section className="card wk-deadlines-card">
               <h2 className="card-title">Comment deadlines</h2>
               <p className="card-sub">Rules on your topics with comment periods closing soon.</p>

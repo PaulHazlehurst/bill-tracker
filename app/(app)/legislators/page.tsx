@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Search, User } from "lucide-react";
 import PageHeader from "@/components/ui/PageHeader";
+import LegislatureSwitch from "@/components/LegislatureSwitch";
 
 type MemberRow = { bioguideId: string; name: string; party: string; state: string; district: string | null; chamber: string; imageUrl: string | null };
 
@@ -47,6 +48,7 @@ export default function LegislatorsPage() {
   return (
     <div className="page page-wide">
       <PageHeader title="Congress" description="Every current member of the House and Senate. Open anyone to see their bills and how they line up with your positions." />
+      <LegislatureSwitch current="congress" />
 
       <div className="toolbar">
         <label className="search-field">

@@ -24,6 +24,9 @@ import { searchBillsRanked, getRelatedBills, RESOLUTION_TYPES, type SearchResult
 import { buildNewBillRow } from "@/lib/billRefresh";
 import { mapLimit, deadline, rotateByDay } from "@/lib/batch";
 import { congressForDate } from "@/lib/billMeta";
+import { marylandTopicMatches } from "@/lib/maryland";
+import { buildMarylandBillRow } from "@/lib/marylandSync";
+import { legiscanConfigured } from "@/lib/legiscan-api";
 
 // New suggestions per topic per run. Bounded so a broad topic can't flood
 // the list - the next run picks up the next-best matches.
@@ -34,6 +37,8 @@ const MIN_SCORE = 2.5;
 const CANDIDATE_CONCURRENCY = 5;
 const TOPIC_CONCURRENCY = 2;
 const MAX_RELATED_WARMUPS = 3;
+// Maryland suggestions per topic per run (each new one costs one LegiScan lookup).
+const MAX_MD_PER_TOPIC = 4;
 
 export type TopicReport = {
   topic: string;
@@ -113,6 +118,25 @@ async function loadOwnerContext(admin: Admin, organizationId?: string, userId?: 
   return { tracked, suggested, companions, needsWarming };
 }
 
+/** The current Maryland session's bill list, when Maryland is set up. */
+async function loadMarylandSession(admin: Admin): Promise<{ rows: { bill_id: string; title: string; description: string | null; last_action_date: string | null }[] } | null> {
+  if (!legiscanConfigured()) return null;
+  try {
+    const { data: latest, error } = await admin.from("md_bills").select("session_year").order("session_year", { ascending: false }).limit(1);
+    const year = latest?.[0]?.session_year;
+    if (error || !year) return null;
+    const rows: any[] = [];
+    for (let from = 0; from < 6000; from += 1000) {
+      const { data } = await admin.from("md_bills").select("bill_id, title, description, last_action_date").eq("session_year", year).range(from, from + 999);
+      rows.push(...((data as any[]) ?? []));
+      if (!data || data.length < 1000) break;
+    }
+    return { rows };
+  } catch {
+    return null;
+  }
+}
+
 async function insertProspective(admin: Admin, rows: any[]) {
   if (rows.length === 0) return { error: null as string | null };
   let { error } = await admin.from("prospective_bills").insert(rows);
@@ -148,6 +172,7 @@ export async function runDiscoveryForOwner(opts: {
   const clock = deadline(opts.budgetMs ?? 45_000);
   const admin = createAdminClient();
   const ctx = await loadOwnerContext(admin, organizationId, userId);
+  const md = await loadMarylandSession(admin);
 
   const reports = await mapLimit(topics, TOPIC_CONCURRENCY, async (topic): Promise<TopicReport> => {
     const report: TopicReport = { topic, found: 0, alreadyTracked: 0, alreadySuggested: 0, added: 0, failed: false };
@@ -198,6 +223,38 @@ export async function runDiscoveryForOwner(opts: {
         match_score: Math.round((r.score ?? 0) * 10) / 10,
       });
     }
+    // Maryland General Assembly: the whole session's list is already stored
+    // (md_bills), so matching a topic against it costs no outside call. Only
+    // a new suggestion costs one LegiScan lookup, to save the bill itself.
+    if (md && !clock.expired()) {
+      for (const m of marylandTopicMatches(md.rows, topic, MAX_MD_PER_TOPIC)) {
+        const id = m.row.bill_id;
+        report.found++;
+        if (ctx.tracked.has(id)) { report.alreadyTracked++; continue; }
+        if (ctx.suggested.has(id)) { report.alreadySuggested++; continue; }
+        ctx.suggested.add(id);
+        try {
+          const { data: existing } = await admin.from("bills").select("id").eq("id", id).maybeSingle();
+          if (!existing) {
+            const row = await buildMarylandBillRow(admin, id);
+            const { error: insErr } = await admin.from("bills").insert({ ...row, poll_priority: "dormant" });
+            if (insErr && insErr.code !== "23505") throw new Error(insErr.message);
+          }
+          rows.push({
+            organization_id: organizationId ?? null,
+            user_id: organizationId ? null : userId,
+            bill_id: id,
+            matched_topic: topic,
+            match_reason: m.reason,
+            match_score: m.score,
+          });
+        } catch (err: any) {
+          ctx.suggested.delete(id);
+          if (!result.firstError) result.firstError = `maryland: ${String(err?.message ?? err)}`;
+        }
+      }
+    }
+
     const { error } = await insertProspective(admin, rows);
     if (error) {
       if (!result.firstError) result.firstError = `prospective insert: ${error}`;

@@ -41,3 +41,13 @@ export async function getLegiscanBill(legiscanBillId: number): Promise<any> {
   if (!json?.bill) throw new Error("LegiScan getBill: empty response");
   return json.bill;
 }
+
+/** Every legislator in a session (one lookup). */
+export function getSessionPeople(sessionId: number): Promise<any> {
+  return call("getSessionPeople", { id: String(sessionId) });
+}
+
+/** Every bill one legislator has sponsored, across sessions (one lookup). */
+export function getSponsoredList(peopleId: number): Promise<any> {
+  return call("getSponsoredList", { id: String(peopleId) });
+}

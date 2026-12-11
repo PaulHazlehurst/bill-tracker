@@ -33,7 +33,7 @@ const NAV_GROUPS = [
     label: "People",
     items: [
       { href: "/clients", label: "Clients", Icon: Briefcase },
-      { href: "/legislators", label: "Congress", Icon: Landmark },
+      { href: "/legislators", label: "Legislators", Icon: Landmark },
       { href: "/members", label: "Contacts", Icon: Contact },
       { href: "/team", label: "Team", Icon: Users },
     ],

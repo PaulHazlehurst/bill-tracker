@@ -473,3 +473,9 @@
 .reg-title a { color: var(--ink); }
 .reg-abstract { font-size: 0.875rem; color: var(--ink-2); margin-top: 6px; max-width: 80ch; }
 .reg-link { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+
+/* Congress | Maryland General Assembly switch above the legislator directories */
+.legislature-switch { margin: 4px 0 14px; }
+.legislature-switch a { text-decoration: none; color: var(--ink-3); font: 600 0.8125rem/1 var(--font-ui); padding: 7px 13px; border-radius: var(--r-pill); }
+.legislature-switch a.is-on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-raise); }
+.source-note { margin-top: 18px; font-size: 0.8rem; }
