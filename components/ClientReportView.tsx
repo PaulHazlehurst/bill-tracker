@@ -25,7 +25,7 @@ export default function ClientReportView({ report, linkBills = true }: { report:
       <section className="cr-section">
         <h3>What moved last week</h3>
         {report.moved.length === 0 ? (
-          <p className="cr-quiet">No congressional action on these bills last week.</p>
+          <p className="cr-quiet">No action on these bills last week.</p>
         ) : (
           <ul className="cr-moved">
             {report.moved.map((m) => (

@@ -16,7 +16,9 @@ import PageHeader from "@/components/ui/PageHeader";
 import { useUI } from "@/components/UIProvider";
 import { useSession } from "@/components/SessionProvider";
 import { STAGE_LABELS, STAGE_ORDER } from "@/lib/billStage";
-import { daysSince, citationFor } from "@/lib/billMeta";
+import { citationFor } from "@/lib/billMeta";
+import { quietFlag } from "@/lib/insights";
+import { isMarylandBillId } from "@/lib/maryland";
 import { fetchEvents, readAndMarkVisit, type BillEventRow } from "@/lib/events";
 import { getRecentlyViewed, RecentBill } from "@/lib/recentlyViewed";
 import { useTicker } from "@/lib/useTicker";
@@ -50,6 +52,7 @@ export default function DashboardPage() {
   const [stage, setStage] = useState("all");
   const [position, setPosition] = useState("all");
   const [quietOnly, setQuietOnly] = useState(false);
+  const [where, setWhere] = useState<"all" | "us" | "md">("all");
   const [sortBy, setSortBy] = useState("active");
   const [search, setSearch] = useState("");
   const [recent, setRecent] = useState<RecentBill[]>([]);
@@ -129,11 +132,13 @@ export default function DashboardPage() {
     return t;
   }, [tracked]);
 
-  const quietCount = tracked.filter((r) => {
+  const isQuietRow = (r: TableRow) => {
     const b = billOf(r);
-    const d = daysSince(b?.latest_action_date);
-    return d !== null && d >= QUIET_DAYS && !["enacted", "agreed", "vetoed", "failed"].includes(b?.status_stage ?? "");
-  }).length;
+    return !!b && quietFlag(r.bill_id, b.status_stage, b.latest_action_date)?.kind === "quiet";
+  };
+  const quietCount = tracked.filter(isQuietRow).length;
+  const mdCount = tracked.filter((r) => isMarylandBillId(r.bill_id)).length;
+  const showWhere = mdCount > 0 && mdCount < tracked.length;
 
   const filtered = tracked
     .filter((row) => {
@@ -141,10 +146,9 @@ export default function DashboardPage() {
       if (!b) return false;
       if (stage !== "all" && b.status_stage !== stage) return false;
       if (position !== "all" && row.position !== position) return false;
-      if (quietOnly) {
-        const d = daysSince(b.latest_action_date);
-        if (d === null || d < QUIET_DAYS || ["enacted", "agreed", "vetoed", "failed"].includes(b.status_stage)) return false;
-      }
+      if (where === "us" && isMarylandBillId(row.bill_id)) return false;
+      if (where === "md" && !isMarylandBillId(row.bill_id)) return false;
+      if (quietOnly && !isQuietRow(row)) return false;
       const q = search.trim().toLowerCase();
       if (q && !`${b.title} ${citationFor(row.bill_id)} ${b.latest_action ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
@@ -157,7 +161,7 @@ export default function DashboardPage() {
       return String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""));
     });
 
-  const filtersOn = stage !== "all" || position !== "all" || quietOnly || !!search.trim();
+  const filtersOn = stage !== "all" || position !== "all" || where !== "all" || quietOnly || !!search.trim();
   const stagesPresent = new Set(tracked.map((r) => billOf(r)?.status_stage));
   const isEmpty = !loading && tracked.length === 0;
 
@@ -170,7 +174,7 @@ export default function DashboardPage() {
             ? "Start by tracking a bill, or tell Discover which issues to watch."
             : loading
               ? "Loading your bills…"
-              : `You're following ${tracked.length} bill${tracked.length === 1 ? "" : "s"}. Congress.gov is checked for changes every morning.`
+              : `You're following ${tracked.length} bill${tracked.length === 1 ? "" : "s"}. Checked for changes every hour on weekdays.`
         }
         actions={
           !isEmpty && (
@@ -220,8 +224,15 @@ export default function DashboardPage() {
                   <option value="watching">Watching</option>
                   <option value="none">No position</option>
                 </select>
+                {showWhere && (
+                  <select value={where} onChange={(e) => setWhere(e.target.value as "all" | "us" | "md")} className="select" aria-label="Filter by legislature">
+                    <option value="all">Congress and Maryland</option>
+                    <option value="us">Congress only</option>
+                    <option value="md">Maryland only</option>
+                  </select>
+                )}
                 {quietCount > 0 && (
-                  <button className={`chip${quietOnly ? " is-on" : ""}`} onClick={() => setQuietOnly((q) => !q)} aria-pressed={quietOnly} title={`No congressional action in ${QUIET_DAYS}+ days`}>
+                  <button className={`chip${quietOnly ? " is-on" : ""}`} onClick={() => setQuietOnly((q) => !q)} aria-pressed={quietOnly} title={`No action in ${QUIET_DAYS}+ days`}>
                     Gone quiet <span className="chip-count">{quietCount}</span>
                   </button>
                 )}
@@ -235,7 +246,7 @@ export default function DashboardPage() {
               ) : filtered.length === 0 ? (
                 <div className="nomatch">
                   <p>No bills match those filters.</p>
-                  <button className="btn btn-secondary btn-sm" onClick={() => { setSearch(""); setStage("all"); setPosition("all"); setQuietOnly(false); }}>Clear filters</button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => { setSearch(""); setStage("all"); setPosition("all"); setWhere("all"); setQuietOnly(false); }}>Clear filters</button>
                 </div>
               ) : (
                 <BillList rows={filtered} editable onUntrack={untrack} onBulkUntrack={bulkUntrack} animate={firstPaint} />

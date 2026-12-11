@@ -36,9 +36,9 @@ export const POSITION_LABELS: Record<string, string> = {
   none: "No position",
 };
 
-// A bill counts as "gone quiet" after this long without any congressional action.
+// A bill counts as "gone quiet" after this long without any action.
 export { QUIET_DAYS } from "@/lib/billStage";
-import { QUIET_DAYS } from "@/lib/billStage";
+import { quietFlag } from "@/lib/insights";
 import { MotionItem } from "@/components/Motion";
 
 export function billOf(row: TableRow): BillDetail | null {
@@ -168,7 +168,7 @@ export default function BillList({
           if (!b) return null;
           const type = row.bill_id.split("-")[0];
           const quietDays = daysSince(b.latest_action_date);
-          const isQuiet = quietDays !== null && quietDays >= QUIET_DAYS && !["enacted", "agreed", "vetoed", "failed"].includes(b.status_stage);
+          const flag = quietFlag(row.bill_id, b.status_stage, b.latest_action_date);
           const isFresh = quietDays !== null && quietDays <= 2;
           const tracker = trackerEmails && row.user_id ? trackerEmails[row.user_id] : undefined;
           return (
@@ -183,7 +183,8 @@ export default function BillList({
                   <span className="cite">{citationFor(row.bill_id)}</span>
                   <StagePill stage={b.status_stage} />
                   {isFresh && <span className="flag flag-fresh">New activity</span>}
-                  {isQuiet && <span className="flag flag-quiet" title={`No congressional action in ${quietDays} days`}>Quiet {Math.round(quietDays! / 30)} mo</span>}
+                  {flag?.kind === "quiet" && <span className="flag flag-quiet" title={`No action in ${flag.days} days`}>Quiet {Math.round(flag.days / 30)} mo</span>}
+                  {flag?.kind === "ended" && <span className="flag flag-quiet" title="It didn't pass before the session ended, so it can't move again.">{flag.label}</span>}
                 </div>
                 <Link href={`/bill/${row.bill_id}`} className="bill-row-title">{b.title}</Link>
                 <div className="bill-row-route">

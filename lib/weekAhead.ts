@@ -7,6 +7,7 @@ import { citationFor } from "@/lib/billMeta";
 import { addDays } from "@/lib/houseFloor";
 import type { FloorItem } from "@/lib/houseFloor";
 import type { MeetingRow } from "@/lib/meetings";
+import { legiscanUrl } from "@/lib/maryland";
 
 export type Relevance =
   | { kind: "tracked"; billId: string }
@@ -134,6 +135,107 @@ export function eventFromMeeting(m: MeetingRow & { url?: string }, ctx: WeekCont
   };
 }
 
+// ── Maryland General Assembly hearings ────────────────────────────────
+// LegiScan lists each bill's hearings on the bill itself (raw_snapshot.calendar),
+// not as a separate schedule. A committee usually hears many bills in one
+// sitting, so hearings with the same committee, day and time become one event
+// listing every bill, the way congress.gov meetings do.
+
+export type MarylandHearingBill = { id: string; title: string; calendar: unknown; stateLink?: string | null };
+
+/** Offset of Eastern time from UTC on a day, like "-05:00" or "-04:00". */
+export function easternOffset(day: string): string {
+  const noon = new Date(`${day}T12:00:00Z`);
+  const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(noon));
+  const diff = hour - 12; // -4 in summer, -5 in winter
+  return `${diff < 0 ? "-" : "+"}${String(Math.abs(diff)).padStart(2, "0")}:00`;
+}
+
+/** LegiScan times look like "13:00" or "1:00 PM"; anything else means "not given". */
+export function parseHearingTime(time: string | null | undefined): { hh: number; mm: number } | null {
+  const s = String(time ?? "").trim().toUpperCase();
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/.exec(s);
+  if (!m) return null;
+  let hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (m[3] === "PM" && hh < 12) hh += 12;
+  if (m[3] === "AM" && hh === 12) hh = 0;
+  if (hh > 23 || mm > 59 || (hh === 0 && mm === 0)) return null;
+  return { hh, mm };
+}
+
+function hearingKind(type: string, description: string): WeekEvent["kind"] {
+  // Maryland committees vote in "voting sessions", their version of a markup.
+  if (/voting session|work ?session|vote/i.test(`${type} ${description}`)) return "Markup";
+  if (/hearing/i.test(type) || !type) return "Hearing";
+  return "Meeting";
+}
+
+export function marylandHearingEvents(bills: MarylandHearingBill[], ctx: WeekContext): WeekEvent[] {
+  const groups = new Map<string, { date: string; time: string | null; location: string | null; committee: string; type: string; ids: string[] }>();
+  for (const b of bills) {
+    const list = Array.isArray(b.calendar) ? b.calendar : [];
+    for (const c of list as any[]) {
+      const date = /^\d{4}-\d{2}-\d{2}/.test(String(c?.date ?? "")) ? String(c.date).slice(0, 10) : null;
+      if (!date || date.startsWith("0000")) continue;
+      const time = c?.time ? String(c.time) : null;
+      const committee = String(c?.description ?? "").trim();
+      const type = String(c?.type ?? "Hearing");
+      const parsed = parseHearingTime(time);
+      const key = `${date}|${parsed ? `${parsed.hh}:${parsed.mm}` : ""}|${committee.toLowerCase()}|${type.toLowerCase()}`;
+      const g = groups.get(key) ?? { date, time, location: c?.location ? String(c.location) : null, committee, type, ids: [] };
+      if (!g.ids.includes(b.id)) g.ids.push(b.id);
+      groups.set(key, g);
+    }
+  }
+
+  const titles = new Map(bills.map((b) => [b.id, b.title]));
+  const links = new Map(bills.map((b) => [b.id, b.stateLink ?? null]));
+  const out: WeekEvent[] = [];
+  for (const [key, g] of groups) {
+    const bills: WeekBill[] = g.ids.map((id) => ({
+      billId: id,
+      citation: citationFor(id),
+      tracked: ctx.tracked.has(id),
+      suggested: ctx.suggested.has(id),
+      clients: ctx.clients?.get(id) ?? [],
+    }));
+    const relevance: Relevance[] = [];
+    for (const b of bills) {
+      if (b.tracked) relevance.push({ kind: "tracked", billId: b.billId });
+      for (const c of b.clients) relevance.push({ kind: "client", billId: b.billId, client: c });
+      if (!b.tracked && b.suggested) relevance.push({ kind: "suggested", billId: b.billId });
+    }
+    const billText = g.ids.map((id) => titles.get(id) ?? "").join(" ");
+    for (const t of ctx.topics) if (topicMatches(t, billText)) relevance.push({ kind: "topic", topic: t });
+
+    const t = parseHearingTime(g.time);
+    const startsAt = t ? `${g.date}T${String(t.hh).padStart(2, "0")}:${String(t.mm).padStart(2, "0")}:00${easternOffset(g.date)}` : null;
+    const kind = hearingKind(g.type, g.committee);
+    const what = kind === "Markup" ? "Voting session" : kind === "Hearing" ? "Hearing" : g.type || "Meeting";
+    out.push({
+      id: `md-${key.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}`,
+      day: g.date,
+      time: startsAt ? timeInWashington(startsAt) : null,
+      startsAt,
+      title: g.committee ? `Maryland ${what.toLowerCase()}: ${g.committee}` : `Maryland General Assembly ${what.toLowerCase()}`,
+      kind,
+      status: "Scheduled",
+      chamber: "Maryland General Assembly",
+      committees: g.committee ? [g.committee] : [],
+      location: g.location,
+      bills,
+      relevance,
+      witnessCount: 0,
+      documentCount: 0,
+      videoUrl: null,
+      // The official bill page lists its hearing; prefer a bill you track.
+      url: links.get(bills.find((b) => b.tracked)?.billId ?? g.ids[0]) ?? legiscanUrl(g.ids[0]) ?? "",
+    });
+  }
+  return out;
+}
+
 export type FloorView = FloorItem & { tracked: boolean; suggested: boolean; clients: string[] };
 
 export type WeekView = {
@@ -149,9 +251,9 @@ export type WeekView = {
  * something is on them). `scope: "mine"` keeps only meetings and floor
  * items that touch your bills, clients or topics.
  */
-export function buildWeek(start: string, meetings: (MeetingRow & { url?: string })[], floorItems: FloorItem[], ctx: WeekContext, scope: "mine" | "all" = "mine"): WeekView {
+export function buildWeek(start: string, meetings: (MeetingRow & { url?: string })[], floorItems: FloorItem[], ctx: WeekContext, scope: "mine" | "all" = "mine", marylandBills: MarylandHearingBill[] = []): WeekView {
   const dayList = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const all = meetings.map((m) => eventFromMeeting(m, ctx)).filter((e): e is WeekEvent => !!e && dayList.includes(e.day));
+  const all = [...meetings.map((m) => eventFromMeeting(m, ctx)), ...marylandHearingEvents(marylandBills, ctx)].filter((e): e is WeekEvent => !!e && dayList.includes(e.day));
   const mine = all.filter((e) => e.relevance.length > 0);
   const shown = scope === "mine" ? mine : all;
 

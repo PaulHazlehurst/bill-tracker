@@ -5,6 +5,9 @@
 import { buildClientReport, type ClientReport, type ReportBill, type ReportEvent } from "@/lib/clientReport";
 import { weekMonday, type FloorItem } from "@/lib/houseFloor";
 import type { MeetingRow } from "@/lib/meetings";
+import type { MarylandHearingBill } from "@/lib/weekAhead";
+import { loadMarylandHearingBills } from "@/lib/weekData";
+import { isMarylandBillId } from "@/lib/maryland";
 
 type Db = any;
 
@@ -61,6 +64,7 @@ export async function buildReportFor(db: Db, client: ClientRow, now = new Date()
   let events: ReportEvent[] = [];
   let meetings: MeetingRow[] = [];
   let floor: FloorItem[] = [];
+  let marylandBills: MarylandHearingBill[] = [];
   if (ids.length) {
     const evq = (cols: string) => db.from("bill_events").select(cols).in("bill_id", ids).gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(300);
     let { data: ev, error } = await evq("bill_id, event_type, summary, occurred_at, action_date");
@@ -78,6 +82,11 @@ export async function buildReportFor(db: Db, client: ClientRow, now = new Date()
 
     const { data: fw } = await db.from("floor_weeks").select("items").eq("week_of", weekOf);
     floor = ((fw as any[]) ?? []).flatMap((w) => (w.items as FloorItem[]) ?? []);
+
+    if (ids.some(isMarylandBillId)) {
+      const today = now.toISOString().slice(0, 10);
+      marylandBills = await loadMarylandHearingBills(db, today, new Date(now.getTime() + 8 * 86_400_000).toISOString().slice(0, 10));
+    }
   }
 
   return buildClientReport({
@@ -88,6 +97,7 @@ export async function buildReportFor(db: Db, client: ClientRow, now = new Date()
     bills,
     events,
     meetings,
+    marylandBills,
     floor,
     ask: client.report_ask,
   });

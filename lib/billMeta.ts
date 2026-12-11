@@ -154,14 +154,14 @@ export function explainAction(text: string | null | undefined, billType?: string
 }
 
 /** Whole days since a date, or null. */
-export function daysSince(d: string | null | undefined): number | null {
+export function daysSince(d: string | null | undefined, now: Date = new Date()): number | null {
   if (!d) return null;
   const date = parseDay(d);
   if (Number.isNaN(date.getTime())) return null;
-  const today = new Date();
+  const today = new Date(now.getTime());
   today.setHours(12, 0, 0, 0);
   if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return Math.max(0, Math.round((today.getTime() - date.getTime()) / 86_400_000));
-  return Math.max(0, Math.floor((Date.now() - date.getTime()) / 86_400_000));
+  return Math.max(0, Math.floor((now.getTime() - date.getTime()) / 86_400_000));
 }
 
 // congress.gov embeds vote tallies directly in an action's text, e.g.

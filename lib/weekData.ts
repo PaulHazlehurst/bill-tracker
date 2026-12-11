@@ -3,7 +3,7 @@
 // it sees) or the admin client (the calendar feed, which has no session),
 // because it scopes every query to the person's own team explicitly.
 
-import { buildWeek, type WeekContext, type WeekView } from "@/lib/weekAhead";
+import { buildWeek, type WeekContext, type WeekView, type MarylandHearingBill } from "@/lib/weekAhead";
 import { addDays } from "@/lib/houseFloor";
 import { meetingPageUrl, type MeetingRow } from "@/lib/meetings";
 import type { FloorItem } from "@/lib/houseFloor";
@@ -101,10 +101,38 @@ export async function loadDeadlines(db: Db, ctx: { orgId: string | null }, userI
   return out.sort((a, b) => a.closes.localeCompare(b.closes));
 }
 
+/**
+ * Maryland bills we hold that have a hearing in the date range. Hearings live
+ * on each bill (LegiScan's calendar), so this reads only that part of every
+ * Maryland bill in the app: anything anyone tracks, a client follows or was
+ * suggested, or that someone opened. Week ahead then keeps the ones that
+ * touch you.
+ */
+export async function loadMarylandHearingBills(db: Db, from: string, to: string): Promise<MarylandHearingBill[]> {
+  const sessionYear = Number(from.slice(0, 4)) - 1; // a session runs Jan–Apr; last year's covers early January
+  const { data, error } = await db
+    .from("bills")
+    .select("id, title, congress, calendar:raw_snapshot->calendar, state_link:raw_snapshot->>state_link")
+    .like("id", "md%")
+    .gte("congress", sessionYear)
+    .limit(2000);
+  if (error) return [];
+  const out: MarylandHearingBill[] = [];
+  for (const b of (data as any[]) ?? []) {
+    const calendar = Array.isArray(b.calendar) ? b.calendar : Array.isArray(b.raw_snapshot?.calendar) ? b.raw_snapshot.calendar : [];
+    const inRange = calendar.some((c: any) => {
+      const d = String(c?.date ?? "").slice(0, 10);
+      return d >= from && d <= to;
+    });
+    if (inRange) out.push({ id: b.id, title: b.title ?? "", calendar, stateLink: b.state_link ?? b.raw_snapshot?.state_link ?? null });
+  }
+  return out;
+}
+
 export async function loadWeekView(db: Db, userId: string, start: string, scope: "mine" | "all") {
   const ctx = await loadWeekContext(db, userId);
-  const [meetings, floor] = await Promise.all([loadMeetings(db, start), loadFloor(db, start)]);
-  const view: WeekView = buildWeek(start, meetings.rows, floor.items, ctx, scope);
+  const [meetings, floor, maryland] = await Promise.all([loadMeetings(db, start), loadFloor(db, start), loadMarylandHearingBills(db, start, addDays(start, 6))]);
+  const view: WeekView = buildWeek(start, meetings.rows, floor.items, ctx, scope, maryland);
   return { ctx, view, meetingsReady: meetings.ready, floor };
 }
 
