@@ -54,6 +54,36 @@ export async function finishJobRun(admin: Admin, id: number | null, outcome: { o
 }
 
 /**
+ * When the last run of a job that finished cleanly started, or null. For the
+ * hourly check, "cleanly" also means the federal step got through every bill
+ * it meant to (didn't run out of time), so nothing that changed is skipped.
+ */
+export async function lastCleanStart(admin: Admin, job: JobName): Promise<Date | null> {
+  try {
+    const { data, error } = await admin.from("job_runs").select("started_at, ok, summary").eq("job", job).order("started_at", { ascending: false }).limit(12);
+    if (error || !data?.length) return null;
+    const run = (data as JobRun[]).find((r) => r.ok === true && !(r.summary as any)?.federal?.timedOut && !(r.summary as any)?.federal?.error);
+    if (!run) return null;
+    const d = new Date(run.started_at);
+    return Number.isNaN(d.getTime()) ? null : d;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The start of the "what changed" window for the hourly check: the last
+ * clean run, with 20 minutes of overlap (congress.gov sometimes stamps a
+ * change a little late). Null (meaning "check everything") when there was no
+ * clean run in the last day.
+ */
+export function changeWindowStart(lastClean: Date | null, now = new Date()): Date | null {
+  if (!lastClean) return null;
+  if (now.getTime() - lastClean.getTime() > 24 * 3_600_000) return null;
+  return new Date(lastClean.getTime() - 20 * 60_000);
+}
+
+/**
  * Looks at a job's recent runs and says what's wrong, if anything.
  * Pure, so it can be tested without a database.
  */

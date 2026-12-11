@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getMember, getMemberBills } from "@/lib/congress-api";
+import { cached } from "@/lib/sharedCache";
+
+const MEMBER_TTL_MS = 24 * 3_600_000;
 
 // Calls outside services; Vercel's short default limit can cut it off.
 export const maxDuration = 30;
@@ -15,11 +18,21 @@ export async function GET(req: NextRequest, props: { params: Promise<{ bioguideI
   const { bioguideId } = params;
 
   try {
-    const [member, sponsored, cosponsored] = await Promise.all([
-      getMember(bioguideId),
-      getMemberBills(bioguideId, "sponsored", 20),
-      getMemberBills(bioguideId, "cosponsored", 20),
-    ]);
+    if (!/^[A-Z]\d{6}$/.test(bioguideId)) return NextResponse.json({ error: "not found" }, { status: 404 });
+    // One shared copy per legislator, refreshed daily (their bill lists move;
+    // the profile rarely does). Everyone on the app reuses it.
+    const { member, sponsored, cosponsored } = await cached(`congress:member:${bioguideId}`, MEMBER_TTL_MS, async () => {
+      const [member, sponsored, cosponsored] = await Promise.all([
+        getMember(bioguideId),
+        getMemberBills(bioguideId, "sponsored", 20),
+        getMemberBills(bioguideId, "cosponsored", 20),
+      ]);
+      if (!member) throw new Error("not found");
+      return { member, sponsored, cosponsored };
+    }).catch((err) => {
+      if (String(err?.message) === "not found") return { member: null, sponsored: [], cosponsored: [] };
+      throw err;
+    });
 
     if (!member) return NextResponse.json({ error: "not found" }, { status: 404 });
 

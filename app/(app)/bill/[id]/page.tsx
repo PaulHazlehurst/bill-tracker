@@ -190,21 +190,30 @@ function CongressBillPage() {
     setEvents(rows);
     if (opts.quiet) return;
 
-    const q = `billId=${billId}&congress=${billData.congress}&billType=${billData.bill_type}&billNumber=${billData.bill_number}`;
-    const get = (path: string) => fetch(`/api/bills/${path}?${q}`).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-    get("actions").then((b: any) => setActions(b.actions ?? []));
-    get("related").then((b: any) => setRelated(b.related ?? []));
-    get("cosponsor-breakdown").then((b: any) => setBreakdown(b.breakdown ?? null));
-    get("committee-activity").then((b: any) => setCommittees(b.committees ?? []));
-    get("hearing-details").then((b: any) => setHearings(b.hearings ?? []));
-    get("summaries").then((b: any) => setSummaries(b.summaries ?? []));
-    get("lobbying-activity").then((b: any) => setLobbying(b.filings ?? []));
-    get("congressional-record").then((b: any) => setRecord(b.mentions ?? []));
-    get("text-versions").then((b: any) => setTexts(b.versions ?? []));
-    fetch(`/api/bills/news?billId=${billId}&title=${encodeURIComponent(billData.title)}&citation=${encodeURIComponent(citationFor(billId))}`)
-      .then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((b) => setNews(b.items ?? []))
-      .catch(() => setNews([]));
+    // All ten sections in one request; only stale ones go to congress.gov.
+    const q = new URLSearchParams({
+      billId,
+      congress: String(billData.congress),
+      billType: String(billData.bill_type),
+      billNumber: String(billData.bill_number),
+      title: billData.title ?? "",
+      citation: citationFor(billId),
+    });
+    fetch(`/api/bills/extras?${q}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+      .then((b: any) => {
+        setActions(b.actions ?? []);
+        setRelated(b.related ?? []);
+        setBreakdown(b.breakdown ?? null);
+        setCommittees(b.committees ?? []);
+        setHearings(b.hearings ?? []);
+        setSummaries(b.summaries ?? []);
+        setLobbying(b.filings ?? []);
+        setRecord(b.mentions ?? []);
+        setTexts(b.versions ?? []);
+        setNews(b.items ?? []);
+      });
   }
 
   useEffect(() => {

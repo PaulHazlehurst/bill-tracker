@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 
 // Wraps fetch() for every outbound call to an external, rate-limited API
@@ -11,41 +12,56 @@ import { createAdminClient } from "@/lib/supabase/server";
 //    API Umbrella platform - unconfirmed for LDA.gov), that authoritative
 //    number is captured too and shown as the primary figure when available.
 //
-// Logging is awaited (not fire-and-forget) on purpose: this runs inside
-// Vercel serverless functions, which can be frozen the moment the main
-// response is sent - an un-awaited background write isn't guaranteed to
-// finish. A logging failure is swallowed either way so it never breaks the
-// actual feature being used.
-export async function trackedFetch(url: string, options: RequestInit, service: string): Promise<Response> {
-  const res = await fetch(url, options);
+// Saving the count no longer holds up the call it counts. Calls are tallied
+// in memory and written in one go after the response is sent (Next's
+// `after()`, which the host keeps alive for), one insert per batch instead
+// of one database round trip per outside call. Outside a request (tests,
+// scripts) it saves straight away. A logging failure is swallowed either way
+// so it never breaks the feature being used.
+
+const pending: { service: string }[] = [];
+const latestLimits = new Map<string, { limit_value: number; remaining_value: number }>();
+let flushScheduled = false;
+
+export async function flushApiUsage(): Promise<void> {
+  flushScheduled = false;
+  const rows = pending.splice(0, pending.length);
+  const limits = Array.from(latestLimits.entries());
+  latestLimits.clear();
+  if (!rows.length && !limits.length) return;
   try {
     const admin = createAdminClient();
-    await admin.from("api_call_log").insert({ service });
-
+    if (rows.length) await admin.from("api_call_log").insert(rows);
+    for (const [service, l] of limits) {
+      await admin.from("api_rate_limit_snapshot").upsert({ service, ...l, updated_at: new Date().toISOString() });
+    }
     // Opportunistic cleanup so this table never grows unbounded - the usage
     // page only ever needs the last 24 hours, so nothing older than 48 is
-    // worth keeping. Cheap enough to run on every call given the modest
-    // volume this app generates.
-    // Only ~1 call in 25 runs the cleanup: it used to run on EVERY call,
-    // adding a table-wide delete to each of the hundreds of requests a
-    // single poll makes.
+    // worth keeping.
     if (Math.random() < 0.04) {
       const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
       await admin.from("api_call_log").delete().lt("called_at", cutoff);
     }
-
-    const limit = res.headers.get("x-ratelimit-limit");
-    const remaining = res.headers.get("x-ratelimit-remaining");
-    if (limit !== null && remaining !== null) {
-      await admin.from("api_rate_limit_snapshot").upsert({
-        service,
-        limit_value: Number(limit),
-        remaining_value: Number(remaining),
-        updated_at: new Date().toISOString(),
-      });
-    }
   } catch (err) {
-    console.error(`api usage tracking failed for ${service}`, err);
+    console.error("api usage tracking failed", err);
+  }
+}
+
+export async function trackedFetch(url: string, options: RequestInit, service: string): Promise<Response> {
+  const res = await fetch(url, options);
+  pending.push({ service });
+  const limit = res.headers.get("x-ratelimit-limit");
+  const remaining = res.headers.get("x-ratelimit-remaining");
+  if (limit !== null && remaining !== null) latestLimits.set(service, { limit_value: Number(limit), remaining_value: Number(remaining) });
+
+  if (!flushScheduled) {
+    flushScheduled = true;
+    try {
+      after(flushApiUsage);
+    } catch {
+      // Not inside a request: save now.
+      await flushApiUsage();
+    }
   }
   return res;
 }
