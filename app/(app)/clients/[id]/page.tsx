@@ -2,6 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
+import ClientActivityLog from "@/components/ClientActivityLog";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
@@ -250,7 +251,7 @@ export default function ClientPage() {
 
             <form className="cl-addbill" onSubmit={(e) => { e.preventDefault(); if (billInput.trim()) addBill({ citation: billInput }); }}>
               <label className="sr-only" htmlFor="bill-number">Bill number</label>
-              <input id="bill-number" className="input" placeholder="Bill number, like H.R. 1234" value={billInput} onChange={(e) => setBillInput(e.target.value)} />
+              <input id="bill-number" className="input" placeholder="Bill number, like H.R. 1234 or Maryland HB 12" value={billInput} onChange={(e) => setBillInput(e.target.value)} />
               <button className="btn btn-primary btn-sm" disabled={adding || !billInput.trim()}><Plus size={14} /> Add</button>
             </form>
             {untrackedForClient.length > 0 && (
@@ -275,6 +276,8 @@ export default function ClientPage() {
               </ul>
             )}
           </section>
+
+          <ClientActivityLog clientId={id} bills={bills.map((b) => ({ billId: b.billId, title: b.title }))} />
 
           <section className="card">
             <h2 className="card-title">Team notes</h2>

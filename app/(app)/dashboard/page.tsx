@@ -18,6 +18,7 @@ import { useSession } from "@/components/SessionProvider";
 import { STAGE_LABELS, STAGE_ORDER } from "@/lib/billStage";
 import { citationFor } from "@/lib/billMeta";
 import { quietFlag } from "@/lib/insights";
+import { displayName } from "@/lib/team";
 import { isMarylandBillId } from "@/lib/maryland";
 import { fetchEvents, readAndMarkVisit, type BillEventRow } from "@/lib/events";
 import { getRecentlyViewed, RecentBill } from "@/lib/recentlyViewed";
@@ -53,6 +54,8 @@ export default function DashboardPage() {
   const [position, setPosition] = useState("all");
   const [quietOnly, setQuietOnly] = useState(false);
   const [where, setWhere] = useState<"all" | "us" | "md">("all");
+  const [owners, setOwners] = useState<Record<string, { id: string; name: string }>>({});
+  const [mineOnly, setMineOnly] = useState(false);
   const [sortBy, setSortBy] = useState("active");
   const [search, setSearch] = useState("");
   const [recent, setRecent] = useState<RecentBill[]>([]);
@@ -76,11 +79,30 @@ export default function DashboardPage() {
     // the card fills in a moment later.
     const ids = rows.map((r) => r.bill_id);
     const since = new Date(Date.now() - 15 * 86_400_000).toISOString();
-    const { rows: ev } = ids.length ? await fetchEvents(supabase, { billIds: ids, since, limit: 400 }) : { rows: [] as BillEventRow[] };
+    const [{ rows: ev }, ownerMap] = await Promise.all([
+      ids.length ? fetchEvents(supabase, { billIds: ids, since, limit: 400 }) : Promise.resolve({ rows: [] as BillEventRow[] }),
+      loadOwners(ids),
+    ]);
+    setOwners(ownerMap);
     setError(null);
     setTracked(rows);
     setEvents(ev);
     setLoading(false);
+  }
+
+  // Who handles each bill for the team (migration 0013). Empty when not on a
+  // team or before the update is run.
+  async function loadOwners(ids: string[]): Promise<Record<string, { id: string; name: string }>> {
+    if (!profile?.organization_id || !ids.length) return {};
+    const [{ data: owners, error: ownersError }, { data: members }] = await Promise.all([
+      supabase.from("bill_owners").select("bill_id, owner_id").in("bill_id", ids),
+      supabase.from("profiles").select("id, full_name, email").eq("organization_id", profile.organization_id),
+    ]);
+    if (ownersError) return {};
+    const names = new Map(((members as any[]) ?? []).map((m) => [m.id, displayName(m)]));
+    const out: Record<string, { id: string; name: string }> = {};
+    for (const o of (owners as any[]) ?? []) out[o.bill_id] = { id: o.owner_id, name: names.get(o.owner_id) ?? "a teammate" };
+    return out;
   }
 
   useEffect(() => {
@@ -149,6 +171,7 @@ export default function DashboardPage() {
       if (where === "us" && isMarylandBillId(row.bill_id)) return false;
       if (where === "md" && !isMarylandBillId(row.bill_id)) return false;
       if (quietOnly && !isQuietRow(row)) return false;
+      if (mineOnly && owners[row.bill_id]?.id !== userId) return false;
       const q = search.trim().toLowerCase();
       if (q && !`${b.title} ${citationFor(row.bill_id)} ${b.latest_action ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
@@ -161,7 +184,8 @@ export default function DashboardPage() {
       return String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""));
     });
 
-  const filtersOn = stage !== "all" || position !== "all" || where !== "all" || quietOnly || !!search.trim();
+  const filtersOn = stage !== "all" || position !== "all" || where !== "all" || quietOnly || mineOnly || !!search.trim();
+  const mineCount = tracked.filter((r) => owners[r.bill_id]?.id === userId).length;
   const stagesPresent = new Set(tracked.map((r) => billOf(r)?.status_stage));
   const isEmpty = !loading && tracked.length === 0;
 
@@ -231,6 +255,11 @@ export default function DashboardPage() {
                     <option value="md">Maryland only</option>
                   </select>
                 )}
+                {mineCount > 0 && (
+                  <button className={`chip${mineOnly ? " is-on" : ""}`} onClick={() => setMineOnly((m) => !m)} aria-pressed={mineOnly} title="Bills your team asked you to handle">
+                    I&apos;m handling <span className="chip-count">{mineCount}</span>
+                  </button>
+                )}
                 {quietCount > 0 && (
                   <button className={`chip${quietOnly ? " is-on" : ""}`} onClick={() => setQuietOnly((q) => !q)} aria-pressed={quietOnly} title={`No action in ${QUIET_DAYS}+ days`}>
                     Gone quiet <span className="chip-count">{quietCount}</span>
@@ -246,10 +275,10 @@ export default function DashboardPage() {
               ) : filtered.length === 0 ? (
                 <div className="nomatch">
                   <p>No bills match those filters.</p>
-                  <button className="btn btn-secondary btn-sm" onClick={() => { setSearch(""); setStage("all"); setPosition("all"); setWhere("all"); setQuietOnly(false); }}>Clear filters</button>
+                  <button className="btn btn-secondary btn-sm" onClick={() => { setSearch(""); setStage("all"); setPosition("all"); setWhere("all"); setQuietOnly(false); setMineOnly(false); }}>Clear filters</button>
                 </div>
               ) : (
-                <BillList rows={filtered} editable teamMode={!!profile?.organization_id} onUntrack={untrack} onBulkUntrack={bulkUntrack} animate={firstPaint} />
+                <BillList rows={filtered} editable teamMode={!!profile?.organization_id} owners={owners} selfId={userId} onUntrack={untrack} onBulkUntrack={bulkUntrack} animate={firstPaint} />
               )}
               </div>
               )}
