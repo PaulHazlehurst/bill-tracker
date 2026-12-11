@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { loadWeekContext, loadMeetings, loadDeadlines, loadBoardItems, loadMarylandHearingBills } from "@/lib/weekData";
+import { loadWeekContext, loadMeetings, loadDeadlines, loadBoardItems, loadMarylandHearingBills, loadTestimonyDeadlines } from "@/lib/weekData";
+import { TESTIMONY_KIND_LABELS, type TestimonyKind } from "@/lib/testimony";
+import { citationFor } from "@/lib/billMeta";
 import { STATE_NAMES } from "@/lib/drugBoards";
 import { buildWeek, reasonsFor } from "@/lib/weekAhead";
 import { weekMonday, addDays } from "@/lib/houseFloor";
@@ -57,6 +59,18 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ token: s
       allDay: d.closes,
       description: [d.agency, `Matches your topic: ${d.topic}`, d.url].filter(Boolean).join("\n"),
       url: d.url ?? `${appUrl}/regulations`,
+    });
+  }
+
+  // Testimony and witness sign-up deadlines the team added.
+  for (const t of await loadTestimonyDeadlines(admin, ctx, feed.user_id, today, addDays(today, 60))) {
+    if (t.done) continue;
+    events.push({
+      uid: `testimony-${t.id}@billtracker`,
+      title: `${citationFor(t.billId)}: ${TESTIMONY_KIND_LABELS[t.kind as TestimonyKind] ?? "Deadline"}${t.time ? ` (${t.time})` : ""}`,
+      allDay: t.due,
+      description: [t.note, `${appUrl}/bill/${t.billId}`].filter(Boolean).join("\n"),
+      url: `${appUrl}/bill/${t.billId}`,
     });
   }
 

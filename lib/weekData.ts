@@ -158,3 +158,14 @@ export async function loadBoardItems(db: Db, from: string, to: string): Promise<
   }
   return items.sort((a, b) => a.day.localeCompare(b.day) || a.state.localeCompare(b.state));
 }
+
+export type TestimonyItem = { id: string; billId: string; kind: string; due: string; time: string | null; note: string | null; done: boolean };
+
+/** Testimony / witness sign-up deadlines your team added (migration 0012). Empty until it's run. */
+export async function loadTestimonyDeadlines(db: Db, ctx: { orgId: string | null }, userId: string, from: string, to: string): Promise<TestimonyItem[]> {
+  let q = db.from("testimony_deadlines").select("id, bill_id, kind, due_date, due_time, note, done_at").gte("due_date", from).lte("due_date", to).order("due_date").limit(100);
+  q = ctx.orgId ? q.eq("organization_id", ctx.orgId) : q.eq("user_id", userId);
+  const { data, error } = await q;
+  if (error) return [];
+  return ((data as any[]) ?? []).map((d) => ({ id: d.id, billId: d.bill_id, kind: d.kind, due: d.due_date, time: d.due_time, note: d.note, done: !!d.done_at }));
+}

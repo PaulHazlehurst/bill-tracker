@@ -6,6 +6,7 @@ import { alertKeeper, describeProblems, type StepNote } from "@/lib/keeperAlerts
 import { syncMaryland } from "@/lib/marylandSync";
 import { pollFederalBills } from "@/lib/billPoll";
 import { deliverInstantAlerts } from "@/lib/billAlerts";
+import { sendTestimonyReminders } from "@/lib/testimonyReminders";
 
 // The hourly weekday check. Vercel's free plan allows only two daily
 // scheduled jobs, so this one is started by Supabase's own scheduler
@@ -65,17 +66,27 @@ export async function GET(req: NextRequest) {
       alerts = { error: String(err?.message ?? err) };
     }
 
+    // Testimony and witness sign-up reminders (the business day before, and the morning of).
+    let testimony: Awaited<ReturnType<typeof sendTestimonyReminders>> | { error: string } | null = null;
+    try {
+      testimony = await sendTestimonyReminders(admin);
+    } catch (err: any) {
+      console.error("hourly: testimony reminders failed", err);
+      testimony = { error: String(err?.message ?? err) };
+    }
+
     const failures = [maryland, federal, alerts].filter((s) => s && "error" in s).map((s: any) => s.error);
     const notes: StepNote[] = [];
     if (maryland && "error" in maryland) notes.push({ step: "Checking Maryland bills (LegiScan)", problem: "failed", detail: maryland.error });
     if (federal && "error" in federal) notes.push({ step: "Checking federal bills (congress.gov)", problem: "failed", detail: federal.error });
     if (alerts && "error" in alerts) notes.push({ step: "Sending quick alerts", problem: "failed", detail: alerts.error });
+    if (testimony && "error" in testimony) notes.push({ step: "Testimony deadline reminders", problem: "failed", detail: testimony.error });
     const problems = describeProblems("hourly", notes, {
       trackedDeferred: federal && !("error" in federal) ? federal.trackedDeferred : 0,
       billsFailed: federal && !("error" in federal) ? federal.failed : 0,
       sendFailures: alerts && !("error" in alerts) ? alerts.sendFailures : 0,
     });
-    const summary = { maryland, federal, alerts, problems, ms: clock.elapsedMs() };
+    const summary = { maryland, federal, alerts, testimony, problems, ms: clock.elapsedMs() };
     await finishJobRun(admin, runId, { ok: failures.length === 0, summary, error: failures.length ? failures.join("; ") : null });
     const keeper = await alertKeeper(admin, "hourly", problems);
     return NextResponse.json({ ...summary, keeper });

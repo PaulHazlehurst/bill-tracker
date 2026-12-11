@@ -9,6 +9,7 @@
 // page makes no outside calls of its own.
 
 import TeamPosition from "@/components/TeamPosition";
+import TestimonyDeadlines from "@/components/TestimonyDeadlines";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -276,7 +277,13 @@ export default function MarylandBillView({ billId }: { billId: string }) {
         {raw?.description && raw.description !== bill.title && <p className="card-sub">{raw.description}</p>}
         {primary.length > 0 && (
           <p className="bill-sponsor">
-            Sponsored by <strong>{primary.map((s) => s.name).join(", ")}</strong>
+            Sponsored by{" "}
+            {primary.map((s, i) => (
+              <span key={s.name}>
+                {i > 0 && ", "}
+                <strong>{s.peopleId && !s.committee ? <Link href={`/legislator/md/${s.peopleId}`}>{s.name}</Link> : s.name}</strong>
+              </span>
+            ))}
             {sponsors.length > primary.length && <> with {sponsors.length - primary.length} cosponsor{sponsors.length - primary.length === 1 ? "" : "s"}</>}
           </p>
         )}
@@ -377,6 +384,8 @@ export default function MarylandBillView({ billId }: { billId: string }) {
           )}
         </section>
 
+        <TestimonyDeadlines billId={billId} hearings={upcoming.map((h) => ({ date: h.date, description: h.description }))} />
+
         <section className="card">
           <h2 className="card-title">Changes we've recorded</h2>
           <p className="card-sub">Everything the hourly check has picked up since this bill was first tracked.</p>
@@ -462,7 +471,7 @@ export default function MarylandBillView({ billId }: { billId: string }) {
               {sponsors.map((s, i) => (
                 <li key={i}>
                   <span className="cite">{s.primary ? "Sponsor" : "Cosponsor"}</span>
-                  <span><strong>{s.name}</strong>{[s.role, s.party, s.district].filter(Boolean).length > 0 && <span className="muted"> · {[s.role, s.party, s.district].filter(Boolean).join(", ")}</span>}</span>
+                  <span><strong>{s.peopleId && !s.committee ? <Link href={`/legislator/md/${s.peopleId}`}>{s.name}</Link> : s.name}</strong>{[s.role, s.party, s.district].filter(Boolean).length > 0 && <span className="muted"> · {[s.role, s.party, s.district].filter(Boolean).join(", ")}</span>}</span>
                 </li>
               ))}
             </ul>

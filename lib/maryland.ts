@@ -91,7 +91,7 @@ export function marylandStage(raw: any, type?: string): string {
 export type MdHistory = { date: string; action: string; chamber: string | null; major: boolean };
 export type MdHearing = { date: string; time: string | null; location: string | null; description: string; type: string };
 export type MdDocument = { kind: "text" | "supplement" | "amendment"; label: string; date: string | null; url: string | null };
-export type MdSponsor = { name: string; role: string | null; party: string | null; district: string | null; primary: boolean; committee: boolean };
+export type MdSponsor = { name: string; role: string | null; party: string | null; district: string | null; primary: boolean; committee: boolean; peopleId: number | null };
 
 const CHAMBER: Record<string, string> = { H: "House", S: "Senate", A: "House", J: "Joint" };
 
@@ -161,6 +161,7 @@ export function marylandSponsors(raw: any): MdSponsor[] {
       district: s?.district ? String(s.district) : null,
       primary: Number(s?.sponsor_type_id) === 1 || Number(s?.sponsor_order) === 1,
       committee: !!Number(s?.committee_sponsor ?? 0),
+      peopleId: Number(s?.people_id) > 0 ? Number(s.people_id) : null,
     }))
     .filter((s: MdSponsor) => s.name)
     .sort((a: MdSponsor, b: MdSponsor) => Number(b.primary) - Number(a.primary));
@@ -385,6 +386,75 @@ export function scoreMatch(row: { title: string; description: string | null }, w
     else return 0;
   }
   return score;
+}
+
+/**
+ * Maryland bills worth suggesting for a topic: every word of the topic
+ * must appear, and at least one in the title (description-only matches are
+ * too loose to suggest unasked). Best first. Pure.
+ */
+export function marylandTopicMatches<T extends { bill_id: string; title: string; description: string | null; last_action_date?: string | null }>(rows: T[], topic: string, limit = 4): { row: T; score: number; reason: string }[] {
+  const words = searchWords(topic);
+  if (!words.length) return [];
+  return rows
+    .map((row) => ({ row, score: scoreMatch(row, words) }))
+    .filter((x) => x.score > words.length)
+    .sort((a, b) => b.score - a.score || String(b.row.last_action_date ?? "").localeCompare(String(a.row.last_action_date ?? "")))
+    .slice(0, limit)
+    .map(({ row, score }) => {
+      const inTitle = words.filter((w) => row.title.toLowerCase().includes(w));
+      return { row, score, reason: `Maryland bill · title mentions ${inTitle.join(", ")}` };
+    });
+}
+
+// ── Maryland legislators (LegiScan getSessionPeople / getSponsoredList) ──
+
+export type MdPerson = { peopleId: number; name: string; party: string | null; chamber: "House" | "Senate" | null; district: string | null };
+
+/** "HD-012" / "SD-12A" -> "12" / "12A" */
+function districtLabel(d: any): string | null {
+  const m = /(\d+[A-Z]?)\s*$/i.exec(String(d ?? ""));
+  return m ? m[1].replace(/^0+(?=\d)/, "").toUpperCase() : null;
+}
+
+function personFrom(p: any): MdPerson | null {
+  const peopleId = Number(p?.people_id);
+  const name = String(p?.name ?? "").trim();
+  if (!Number.isFinite(peopleId) || peopleId <= 0 || !name) return null;
+  const role = String(p?.role ?? "").toLowerCase();
+  const chamber = role.startsWith("sen") ? "Senate" : role.startsWith("rep") || role.startsWith("del") ? "House" : null;
+  return { peopleId, name, party: p?.party ? String(p.party) : null, chamber, district: districtLabel(p?.district) };
+}
+
+/** Everyone in a session, from getSessionPeople. Committees (LegiScan lists them as sponsors too) are left out. */
+export function parseSessionPeople(json: any): MdPerson[] {
+  const list = json?.sessionpeople?.people ?? json?.people ?? [];
+  const arr: any[] = Array.isArray(list) ? list : Object.values(list ?? {});
+  return arr
+    .filter((p) => !Number(p?.committee_sponsor ?? 0) && !Number(p?.committee_id ?? 0))
+    .map(personFrom)
+    .filter((p): p is MdPerson => !!p)
+    .sort((a, b) => (a.chamber ?? "").localeCompare(b.chamber ?? "") || a.name.localeCompare(b.name));
+}
+
+/** The bills a legislator sponsored, as our ids, from getSponsoredList. Only sessions in `years` if given. */
+export function parseSponsoredList(json: any, years?: number[]): string[] {
+  const root = json?.sponsoredbills ?? json ?? {};
+  const sessions: any[] = Array.isArray(root.sessions) ? root.sessions : Object.values(root.sessions ?? {});
+  const yearOf = new Map<number, number>();
+  for (const s of sessions) {
+    const y = Number(s?.year_start ?? s?.year_end ?? String(s?.session_name ?? "").match(/\d{4}/)?.[0]);
+    if (Number.isFinite(y)) yearOf.set(Number(s?.session_id), y);
+  }
+  const bills: any[] = Array.isArray(root.bills) ? root.bills : Object.values(root.bills ?? {});
+  const out: string[] = [];
+  for (const b of bills) {
+    const year = yearOf.get(Number(b?.session_id));
+    if (!year || (years && !years.includes(year))) continue;
+    const id = marylandBillId(String(b?.number ?? ""), year);
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 // ── Small helpers ─────────────────────────────────────────────────────

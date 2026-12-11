@@ -262,6 +262,28 @@ end $$;
 delete from public.tracked_bills where bill_id = 'hr-1-119';
 delete from public.team_positions;
 
+-- Testimony deadlines: a team sees and edits only its own.
+insert into public.testimony_deadlines (organization_id, bill_id, due_date) values ('10000000-0000-0000-0000-00000000000b', 'hr-1-119', '2027-02-01');
+do $$
+declare n int;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  set local role authenticated;
+  select count(*) into n from public.testimony_deadlines; if n <> 0 then raise exception 'LEAK: team A sees team B''s testimony deadlines'; end if;
+  begin
+    insert into public.testimony_deadlines (organization_id, bill_id, due_date, created_by) values ('10000000-0000-0000-0000-00000000000b', 'hr-1-119', '2027-02-02', '00000000-0000-0000-0000-00000000000a');
+    raise exception 'LEAK: team A added a deadline to team B';
+  exception when insufficient_privilege then null;
+  end;
+  insert into public.testimony_deadlines (organization_id, bill_id, due_date, created_by) values ('10000000-0000-0000-0000-00000000000a', 'hr-1-119', '2027-02-03', '00000000-0000-0000-0000-00000000000a');
+  select count(*) into n from public.testimony_deadlines; if n <> 1 then raise exception 'team A should see exactly its own deadline, saw %', n; end if;
+  update public.testimony_deadlines set note = 'x';  -- touches only A's row
+  reset role;
+  if (select count(*) from public.testimony_deadlines where note = 'x') <> 1 then raise exception 'LEAK: team A edited team B''s deadline'; end if;
+end $$;
+delete from public.testimony_deadlines;
+
 -- Leave the throwaway database as it was.
 delete from public.clients;
 delete from public.calendar_feeds;

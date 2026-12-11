@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createAdminClient } from "@/lib/supabase/server";
-import { loadWeekView, loadDeadlines, loadBoardItems } from "@/lib/weekData";
+import { loadWeekView, loadDeadlines, loadBoardItems, loadTestimonyDeadlines } from "@/lib/weekData";
 import { weekMonday, addDays } from "@/lib/houseFloor";
 import { weekHeadline } from "@/lib/weekAhead";
 import { lastMeetingSync, STALE_AFTER_MS } from "@/lib/meetings";
@@ -24,10 +24,11 @@ export async function GET(req: NextRequest) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
   const deadlines = await loadDeadlines(supabase, ctx, user.id, today);
   const boardItems = await loadBoardItems(supabase, start, addDays(start, 6));
+  const testimony = await loadTestimonyDeadlines(supabase, ctx, user.id, start < today ? today : start, addDays(start, 13));
 
   // Titles and stages for every bill on the page (floor items and meetings
   // only carry bill numbers).
-  const billIds = Array.from(new Set([...view.days.flatMap((d) => d.events.flatMap((e) => e.bills.map((b) => b.billId))), ...view.floor.map((f) => f.billId).filter(Boolean)])) as string[];
+  const billIds = Array.from(new Set([...view.days.flatMap((d) => d.events.flatMap((e) => e.bills.map((b) => b.billId))), ...view.floor.map((f) => f.billId).filter(Boolean), ...testimony.map((t) => t.billId)])) as string[];
   const bills: Record<string, { title: string; stage: string; type: string }> = {};
   if (billIds.length) {
     const { data } = await supabase.from("bills").select("id, title, status_stage, bill_type").in("id", billIds.slice(0, 300));
@@ -51,6 +52,7 @@ export async function GET(req: NextRequest) {
     headline: weekHeadline(view),
     deadlines,
     boardItems,
+    testimony,
     bills,
     hasTopics: ctx.topics.length > 0,
     trackedCount: ctx.tracked.size,
