@@ -249,7 +249,7 @@ export default function DashboardPage() {
                   <button className="btn btn-secondary btn-sm" onClick={() => { setSearch(""); setStage("all"); setPosition("all"); setWhere("all"); setQuietOnly(false); }}>Clear filters</button>
                 </div>
               ) : (
-                <BillList rows={filtered} editable onUntrack={untrack} onBulkUntrack={bulkUntrack} animate={firstPaint} />
+                <BillList rows={filtered} editable teamMode={!!profile?.organization_id} onUntrack={untrack} onBulkUntrack={bulkUntrack} animate={firstPaint} />
               )}
               </div>
               )}

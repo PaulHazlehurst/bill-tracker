@@ -8,6 +8,7 @@
 // Everything comes from the bill's LegiScan record saved in `bills`, so the
 // page makes no outside calls of its own.
 
+import TeamPosition from "@/components/TeamPosition";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -279,6 +280,8 @@ export default function MarylandBillView({ billId }: { billId: string }) {
             {sponsors.length > primary.length && <> with {sponsors.length - primary.length} cosponsor{sponsors.length - primary.length === 1 ? "" : "s"}</>}
           </p>
         )}
+
+        <TeamPosition billId={billId} tracked={!!trackedRowId} />
 
         <div className="bill-actions no-print">
           {trackedRowId ? (

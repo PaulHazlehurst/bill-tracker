@@ -77,8 +77,11 @@ export default function BillList({
   onUntrack,
   onBulkUntrack,
   animate = false,
+  teamMode = false,
 }: {
   rows: TableRow[];
+  /** On a team: the position menu sets the team's one position (migration 0011). */
+  teamMode?: boolean;
   editable?: boolean;
   trackerEmails?: Record<string, string>;
   selfId?: string | null;
@@ -158,7 +161,7 @@ export default function BillList({
           <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((r) => r.id)))} aria-label="Select all bills" />
         </label>
         <span>Bill and progress</span>
-        <span className="bl-col-pos">{editable ? "Your position" : "Position"}</span>
+        <span className="bl-col-pos">{editable ? (teamMode ? "Team position" : "Your position") : "Position"}</span>
         <span className="bl-col-menu" />
       </div>
 
@@ -201,7 +204,7 @@ export default function BillList({
 
               <div className="bl-col-pos">
                 {editable ? (
-                  <select className={`pos-select pos-${row.position}`} value={row.position} onChange={(e) => changePosition(row, e.target.value)} aria-label={`Your position on ${citationFor(row.bill_id)}`}>
+                  <select className={`pos-select pos-${row.position}`} value={row.position} onChange={(e) => changePosition(row, e.target.value)} aria-label={`${teamMode ? "Team" : "Your"} position on ${citationFor(row.bill_id)}`}>
                     <option value="none">No position</option>
                     <option value="support">Support</option>
                     <option value="oppose">Oppose</option>

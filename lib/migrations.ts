@@ -76,6 +76,12 @@ export const MIGRATIONS: Migration[] = [
     name: "Shared cache of outside data",
     unlocks: "One shared copy of the Congress member list, legislator profiles and recent searches, so pages load faster and congress.gov is asked far less often.",
   },
+  {
+    id: "0011",
+    file: "supabase/migrations/0011_team_positions.sql",
+    name: "Team positions",
+    unlocks: "One position per bill for the whole team, with who set it and when, instead of one per person.",
+  },
 ];
 
 /** Splits the list into what's been run and what hasn't, given the ids the database reports. */
