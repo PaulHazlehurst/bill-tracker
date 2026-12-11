@@ -152,6 +152,8 @@ export async function pollFederalBills(admin: Admin, clock: ReturnType<typeof de
     failed,
     // Anything that didn't fit stays due and is picked up first next run.
     deferred: queue.length - polled - failed,
+    // Tracked bills are at the front of the queue, so these are the ones that matter.
+    trackedDeferred: Math.max(0, toCheck.length - (polled + failed)),
     timedOut,
     errors,
   };
