@@ -2,6 +2,7 @@
 
 export const dynamic = "force-dynamic";
 
+import TeamPosition from "@/components/TeamPosition";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
@@ -379,6 +380,8 @@ function CongressBillPage() {
             {typeof meta.cosponsorCount === "number" && meta.cosponsorCount > 0 && <> with {meta.cosponsorCount} cosponsor{meta.cosponsorCount === 1 ? "" : "s"}</>}
           </p>
         )}
+
+        <TeamPosition billId={billId} tracked={!!trackedRowId} />
 
         <div className="bill-actions no-print">
           {trackedRowId ? (

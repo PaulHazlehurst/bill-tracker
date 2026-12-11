@@ -233,6 +233,35 @@ begin
 end $$;
 delete from public.md_bills where legiscan_bill_id = 1;
 
+-- Team positions: one per bill per team; nobody reads or sets another team's,
+-- and setting one copies it onto every teammate's tracked row.
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000a2', 'a2@team-a.test') on conflict do nothing;
+insert into public.profiles (id, email, organization_id) values ('00000000-0000-0000-0000-0000000000a2', 'a2@team-a.test', '10000000-0000-0000-0000-00000000000a') on conflict do nothing;
+insert into public.tracked_bills (bill_id, user_id) values ('hr-1-119', '00000000-0000-0000-0000-00000000000a'), ('hr-1-119', '00000000-0000-0000-0000-0000000000a2'), ('hr-1-119', '00000000-0000-0000-0000-00000000000b') on conflict do nothing;
+insert into public.team_positions (organization_id, bill_id, position) values ('10000000-0000-0000-0000-00000000000b', 'hr-1-119', 'oppose') on conflict (organization_id, bill_id) do update set position = 'oppose';
+do $$
+declare n int; p text;
+begin
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', true);
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  set local role authenticated;
+  select count(*) into n from public.team_positions; if n <> 0 then raise exception 'LEAK: team A sees team B''s positions'; end if;
+  begin
+    insert into public.team_positions (organization_id, bill_id, position, set_by) values ('10000000-0000-0000-0000-00000000000b', 'hr-1-119', 'support', '00000000-0000-0000-0000-00000000000a');
+    raise exception 'LEAK: team A set team B''s position';
+  exception when insufficient_privilege then null;
+  end;
+  insert into public.team_positions (organization_id, bill_id, position, set_by) values ('10000000-0000-0000-0000-00000000000a', 'hr-1-119', 'support', '00000000-0000-0000-0000-00000000000a')
+    on conflict (organization_id, bill_id) do update set position = excluded.position, set_by = excluded.set_by;
+  reset role;
+  select position into p from public.tracked_bills where user_id = '00000000-0000-0000-0000-0000000000a2' and bill_id = 'hr-1-119';
+  if p <> 'support' then raise exception 'team position did not reach a teammate (got %)', p; end if;
+  select position into p from public.tracked_bills where user_id = '00000000-0000-0000-0000-00000000000b' and bill_id = 'hr-1-119';
+  if p <> 'oppose' then raise exception 'team A''s position changed team B''s row (got %)', p; end if;
+end $$;
+delete from public.tracked_bills where bill_id = 'hr-1-119';
+delete from public.team_positions;
+
 -- Leave the throwaway database as it was.
 delete from public.clients;
 delete from public.calendar_feeds;

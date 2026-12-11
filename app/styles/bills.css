@@ -697,3 +697,8 @@
    moves when the real card arrives. Roughly the card's usual height. */
 .catchup-skel { height: 300px; margin-bottom: 30px; border-radius: var(--r-lg); }
 @media (max-width: 720px) { .catchup-skel { height: 420px; } }
+
+/* Team position on a bill page (one per firm, components/TeamPosition.tsx) */
+.team-position { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.team-position-label { font-size: 0.85rem; font-weight: 600; color: var(--ink-2); }
+.team-position-who { font-size: 0.85rem; color: var(--ink-3, var(--ink-2)); }
