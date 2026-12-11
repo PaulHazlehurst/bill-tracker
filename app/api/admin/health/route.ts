@@ -134,9 +134,11 @@ export async function GET() {
   config.push({
     id: "alerts-to",
     group: "Scheduled jobs",
-    name: "Who hears about failed runs",
-    status: "ok",
-    detail: env.ALERT_EMAIL ? `Emails go to ${env.ALERT_EMAIL}` : "Team owners. Set ALERT_EMAIL in Vercel to send these somewhere else.",
+    name: "Who hears about failed or skipped runs",
+    status: env.ALERT_EMAIL ? "ok" : "warn",
+    detail: env.ALERT_EMAIL
+      ? `${env.ALERT_EMAIL} gets an email, plus a bell notification and phone push on that person's account, as soon as a check fails or skips a step.`
+      : "Team owners. Set ALERT_EMAIL in Vercel to your own email so you, as the site's keeper, hear about problems right away.",
   });
 
   // ── Scheduled jobs ──

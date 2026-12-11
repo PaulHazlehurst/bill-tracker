@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { deadline } from "@/lib/batch";
 import { startJobRun, finishJobRun, lastCleanStart, changeWindowStart } from "@/lib/jobLog";
+import { alertKeeper, describeProblems, type StepNote } from "@/lib/keeperAlerts";
 import { syncMaryland } from "@/lib/marylandSync";
 import { pollFederalBills } from "@/lib/billPoll";
 import { deliverInstantAlerts } from "@/lib/billAlerts";
@@ -64,14 +65,25 @@ export async function GET(req: NextRequest) {
       alerts = { error: String(err?.message ?? err) };
     }
 
-    const summary = { maryland, federal, alerts, ms: clock.elapsedMs() };
     const failures = [maryland, federal, alerts].filter((s) => s && "error" in s).map((s: any) => s.error);
+    const notes: StepNote[] = [];
+    if (maryland && "error" in maryland) notes.push({ step: "Checking Maryland bills (LegiScan)", problem: "failed", detail: maryland.error });
+    if (federal && "error" in federal) notes.push({ step: "Checking federal bills (congress.gov)", problem: "failed", detail: federal.error });
+    if (alerts && "error" in alerts) notes.push({ step: "Sending quick alerts", problem: "failed", detail: alerts.error });
+    const problems = describeProblems("hourly", notes, {
+      trackedDeferred: federal && !("error" in federal) ? federal.trackedDeferred : 0,
+      billsFailed: federal && !("error" in federal) ? federal.failed : 0,
+      sendFailures: alerts && !("error" in alerts) ? alerts.sendFailures : 0,
+    });
+    const summary = { maryland, federal, alerts, problems, ms: clock.elapsedMs() };
     await finishJobRun(admin, runId, { ok: failures.length === 0, summary, error: failures.length ? failures.join("; ") : null });
-    return NextResponse.json(summary);
+    const keeper = await alertKeeper(admin, "hourly", problems);
+    return NextResponse.json({ ...summary, keeper });
   } catch (err: any) {
     const message = String(err?.message ?? err);
     console.error("hourly: run failed", err);
     await finishJobRun(admin, runId, { ok: false, error: message });
+    await alertKeeper(admin, "hourly", describeProblems("hourly", [{ step: "The whole run", problem: "failed", detail: message }]));
     return NextResponse.json({ error: "hourly check failed", detail: message }, { status: 500 });
   }
 }

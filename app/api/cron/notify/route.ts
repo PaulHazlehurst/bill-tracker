@@ -7,6 +7,7 @@ import { runDiscoveryForAllOwners } from "@/lib/topicDiscovery";
 import { runRegDiscoveryForAllOwners } from "@/lib/regulationDiscovery";
 import { deadline } from "@/lib/batch";
 import { startJobRun, finishJobRun, checkAndAlert } from "@/lib/jobLog";
+import { alertKeeper, describeProblems, hourlyMaxAgeHours, type StepNote } from "@/lib/keeperAlerts";
 import { sendScheduledClientReports } from "@/lib/clientReportSend";
 import { syncBoardReading } from "@/lib/boardReadingSync";
 import { sendDrugBoardAlerts } from "@/lib/drugBoardAlerts";
@@ -36,12 +37,15 @@ export async function GET(req: NextRequest) {
 
   try {
     const summary = await runNotify(admin, clock);
-    await finishJobRun(admin, runId, { ok: true, summary });
-    return NextResponse.json(summary);
+    const problems = describeProblems("notify", summary.notes, { sendFailures: summary.sendFailures });
+    await finishJobRun(admin, runId, { ok: true, summary: { ...summary, problems } });
+    const keeper = await alertKeeper(admin, "notify", problems);
+    return NextResponse.json({ ...summary, problems, keeper });
   } catch (err: any) {
     const message = String(err?.message ?? err);
     console.error("notify: run failed", err);
     await finishJobRun(admin, runId, { ok: false, error: message });
+    await alertKeeper(admin, "notify", describeProblems("notify", [{ step: "The whole run", problem: "failed", detail: message }]));
     return NextResponse.json({ error: "notify failed", detail: message }, { status: 500 });
   }
 }
@@ -50,6 +54,9 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   // First: did this morning's congress.gov check run and finish? If not,
   // whoever gets failure alerts hears about it now rather than days later.
   const watchdog = await checkAndAlert(admin, "poll").catch(() => null);
+  // And is the weekday hourly check still running?
+  const hourlyWatch = await checkAndAlert(admin, "hourly", { maxAgeHours: hourlyMaxAgeHours(new Date()) }).catch(() => null);
+  const notes: StepNote[] = [];
 
   const emailConfigured = !!process.env.RESEND_API_KEY && !!process.env.RESEND_FROM_EMAIL;
   const smsOn = smsConfigured();
@@ -168,8 +175,9 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   if (new Date().getUTCDay() === 1 && emailConfigured) {
     try {
       digest = await sendWeeklyDigests();
-    } catch (err) {
+    } catch (err: any) {
       console.error("weekly digest run failed", err);
+      notes.push({ step: "The weekly discovery digest", problem: "failed", detail: String(err?.message ?? err) });
     }
   }
 
@@ -177,11 +185,16 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   // Before discovery, because a client waiting on their report matters more
   // than a new suggestion.
   let clientReports: Awaited<ReturnType<typeof sendScheduledClientReports>> | null = null;
-  if (emailConfigured && isMondayInWashington(new Date()) && clock.remainingMs() > 15_000) {
-    try {
-      clientReports = await sendScheduledClientReports(admin, Math.min(20_000, clock.remainingMs() - 10_000));
-    } catch (err) {
-      console.error("client reports run failed", err);
+  if (emailConfigured && isMondayInWashington(new Date())) {
+    if (clock.remainingMs() > 15_000) {
+      try {
+        clientReports = await sendScheduledClientReports(admin, Math.min(20_000, clock.remainingMs() - 10_000));
+      } catch (err: any) {
+        console.error("client reports run failed", err);
+        notes.push({ step: "Monday client reports", problem: "failed", detail: String(err?.message ?? err) });
+      }
+    } else {
+      notes.push({ step: "Monday client reports", problem: "skipped", detail: "not enough time left; send them from each client's page" });
     }
   }
 
@@ -192,8 +205,9 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   if (clock.remainingMs() > 30_000) {
     try {
       boardReading = await syncBoardReading(admin, Math.min(18_000, clock.remainingMs() - 24_000));
-    } catch (err) {
+    } catch (err: any) {
       console.error("drug board reading failed", err);
+      notes.push({ step: "Reading new drug board documents", problem: "failed", detail: String(err?.message ?? err) });
     }
   }
 
@@ -211,9 +225,12 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   if (clock.remainingMs() > 15_000) {
     try {
       regulationReminders = await sendRegulationReminders(admin);
-    } catch (err) {
+    } catch (err: any) {
       console.error("regulation reminders failed", err);
+      notes.push({ step: "Comment deadline reminders", problem: "failed", detail: String(err?.message ?? err) });
     }
+  } else {
+    notes.push({ step: "Comment deadline reminders", problem: "skipped" });
   }
 
   // Anything new from state drug affordability boards (opt-in email).
@@ -221,9 +238,12 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
   if (clock.remainingMs() > 12_000) {
     try {
       drugBoards = await sendDrugBoardAlerts(admin);
-    } catch (err) {
+    } catch (err: any) {
       console.error("drug board alerts failed", err);
+      notes.push({ step: "Drug board alerts", problem: "failed", detail: String(err?.message ?? err) });
     }
+  } else {
+    notes.push({ step: "Drug board alerts", problem: "skipped" });
   }
 
   // Topic discovery gets whatever time is left, split with regulation
@@ -250,6 +270,8 @@ async function runNotify(admin: ReturnType<typeof createAdminClient>, clock: Ret
 
   return {
     watchdog,
+    hourlyWatch,
+    notes,
     eventsProcessed: list.length,
     people: bundles.size,
     emailsSent,

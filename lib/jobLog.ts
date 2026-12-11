@@ -138,7 +138,7 @@ export async function alertRecipients(admin: Admin): Promise<string[]> {
  * Checks another job's latest run and emails the alert recipients if
  * something is wrong. At most one email per job per 20 hours.
  */
-export async function checkAndAlert(admin: Admin, watched: JobName): Promise<{ problem: string | null; alerted: boolean }> {
+export async function checkAndAlert(admin: Admin, watched: JobName, opts: { maxAgeHours?: number } = {}): Promise<{ problem: string | null; alerted: boolean }> {
   let runs: JobRun[] = [];
   try {
     const { data, error } = await admin
@@ -153,7 +153,7 @@ export async function checkAndAlert(admin: Admin, watched: JobName): Promise<{ p
     return { problem: null, alerted: false };
   }
 
-  const problem = assessJob(runs, watched, new Date());
+  const problem = assessJob(runs, watched, new Date(), { maxAgeHours: opts.maxAgeHours });
   if (!problem) return { problem: null, alerted: false };
   if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) return { problem, alerted: false };
 
