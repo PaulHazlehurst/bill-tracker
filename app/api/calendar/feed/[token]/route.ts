@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
-import { loadWeekContext, loadMeetings, loadDeadlines, loadBoardItems } from "@/lib/weekData";
+import { loadWeekContext, loadMeetings, loadDeadlines, loadBoardItems, loadMarylandHearingBills } from "@/lib/weekData";
 import { STATE_NAMES } from "@/lib/drugBoards";
 import { buildWeek, reasonsFor } from "@/lib/weekAhead";
 import { weekMonday, addDays } from "@/lib/houseFloor";
@@ -25,23 +25,23 @@ export async function GET(_req: NextRequest, props: { params: Promise<{ token: s
 
   const ctx = await loadWeekContext(admin, feed.user_id);
   const start = addDays(weekMonday(), -7);
-  const { rows } = await loadMeetings(admin, start, 35);
+  const [{ rows }, maryland] = await Promise.all([loadMeetings(admin, start, 35), loadMarylandHearingBills(admin, start, addDays(start, 34))]);
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
 
   const events: IcsEvent[] = [];
   for (let w = 0; w < 5; w++) {
-    const view = buildWeek(addDays(start, w * 7), rows, [], ctx, "mine");
+    const view = buildWeek(addDays(start, w * 7), rows, [], ctx, "mine", maryland);
     for (const day of view.days) {
       for (const e of day.events) {
         if (!e.startsAt) continue;
         const why = reasonsFor(e);
         events.push({
-          uid: `meeting-${e.id}@billtracker`,
+          uid: `${e.id.startsWith("md-") ? "" : "meeting-"}${e.id}@billtracker`,
           title: `${e.kind}: ${e.title}`,
           start: e.startsAt,
           durationMinutes: 120,
           location: e.location,
-          description: [e.committees.join("; "), e.bills.length ? `Bills: ${e.bills.map((b) => b.citation).join(", ")}` : "", why.join(". "), e.url].filter(Boolean).join("\n"),
+          description: [e.chamber === "Maryland General Assembly" ? "Maryland General Assembly" : "", e.committees.join("; "), e.bills.length ? `Bills: ${e.bills.map((b) => b.citation).join(", ")}` : "", why.join(". "), e.url].filter(Boolean).join("\n"),
           url: e.url || null,
           cancelled: e.status === "Canceled" || e.status === "Postponed",
         });

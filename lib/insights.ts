@@ -87,9 +87,27 @@ export function momentumFor(stage: string | null | undefined, latestActionDate: 
     const congress = Number(billId?.split("-").pop());
     if (Number.isFinite(congress) && congress > 0 && congress < congressForDate(now)) return "stopped";
   }
-  const days = daysSince(latestActionDate);
+  const days = daysSince(latestActionDate, now);
   if (days === null || days > QUIET_DAYS) return "quiet";
   return days <= MOVING_DAYS ? "moving" : "slowing";
+}
+
+export type QuietFlag = { kind: "quiet"; days: number } | { kind: "ended"; label: string } | null;
+
+/**
+ * The small flag on a bill row. "Quiet" means no action for QUIET_DAYS while
+ * the bill could still move. A bill whose session or Congress has ended
+ * without passing isn't quiet, it's over: every Maryland bill would otherwise
+ * read "Quiet" from May to January.
+ */
+export function quietFlag(billId: string, stage: string | null | undefined, latestActionDate: string | null | undefined, now = new Date()): QuietFlag {
+  const m = momentumFor(stage, latestActionDate, billId, now);
+  if (m === "stopped" && stage !== "vetoed" && stage !== "failed") {
+    return { kind: "ended", label: isMarylandBillId(billId) ? "Session ended" : "Congress ended" };
+  }
+  if (m !== "quiet") return null;
+  const days = daysSince(latestActionDate, now);
+  return days === null ? null : { kind: "quiet", days };
 }
 
 /** Monday of the week a date falls in, as YYYY-MM-DD (local time). */

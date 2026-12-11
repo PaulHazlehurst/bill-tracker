@@ -4,10 +4,11 @@
 // says, and the same result feeds the preview, the PDF page, the shared
 // link and the email. Tested in tests/clientReport.test.ts.
 
-import { citationFor, explainAction, daysSince } from "@/lib/billMeta";
-import { STAGE_LABELS, QUIET_DAYS } from "@/lib/billStage";
+import { citationFor, explainAction } from "@/lib/billMeta";
+import { quietFlag } from "@/lib/insights";
+import { STAGE_LABELS } from "@/lib/billStage";
 import { FLOOR_CATEGORY_LABELS, type FloorItem } from "@/lib/houseFloor";
-import { isMarkup, dayInWashington, timeInWashington } from "@/lib/weekAhead";
+import { isMarkup, dayInWashington, timeInWashington, marylandHearingEvents, type MarylandHearingBill } from "@/lib/weekAhead";
 import type { MeetingRow } from "@/lib/meetings";
 
 export const POSITION_LABELS: Record<string, string> = {
@@ -54,6 +55,8 @@ export function buildClientReport(input: {
   bills: ReportBill[];
   events: ReportEvent[];
   meetings: MeetingRow[];
+  /** Maryland bills with their LegiScan hearing calendar (optional). */
+  marylandBills?: MarylandHearingBill[];
   floor: FloorItem[];
   ask: string | null;
 }): ClientReport {
@@ -102,13 +105,26 @@ export function buildClientReport(input: {
       cancelled: !!m.status && m.status !== "Scheduled",
     }));
 
+  // Maryland hearings sit on each bill rather than in the committee schedule.
+  const today = dayInWashington(input.now.toISOString());
+  const lastDay = dayInWashington(new Date(horizon).toISOString());
+  const emptyCtx = { tracked: new Set<string>(), suggested: new Set<string>(), topics: [] };
+  for (const e of marylandHearingEvents((input.marylandBills ?? []).filter((b) => byId.has(b.id)), emptyCtx)) {
+    if (e.day < today || e.day >= lastDay) continue;
+    upcoming.push({ day: e.day, time: e.time, kind: e.kind, title: e.title, committees: e.committees, citations: e.bills.map((b) => b.citation), cancelled: false });
+  }
+  upcoming.sort((a, b) => `${a.day} ${a.time ?? ""}`.localeCompare(`${b.day} ${b.time ?? ""}`));
+
   const floor = input.floor
     .filter((f) => f.billId && byId.has(f.billId))
     .map((f) => ({ citation: f.citation, billId: f.billId, title: byId.get(f.billId!)?.title ?? f.title, how: FLOOR_CATEGORY_LABELS[f.category] }));
 
   const quiet = input.bills
-    .map((b) => ({ b, days: daysSince(b.latestActionDate) }))
-    .filter((x): x is { b: ReportBill; days: number } => x.days !== null && x.days >= QUIET_DAYS && !grouped.has(x.b.billId))
+    .map((b) => {
+      const flag = quietFlag(b.billId, b.stage, b.latestActionDate, input.now);
+      return { b, days: flag?.kind === "quiet" ? flag.days : null };
+    })
+    .filter((x): x is { b: ReportBill; days: number } => x.days !== null && !grouped.has(x.b.billId))
     .map(({ b, days }) => ({ billId: b.billId, citation: citationFor(b.billId), title: b.title, days }));
 
   const order: Record<string, number> = { support: 0, oppose: 1, watching: 2, none: 3 };

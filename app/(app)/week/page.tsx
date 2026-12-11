@@ -251,7 +251,7 @@ export default function WeekAheadPage() {
           )}
 
           <p className="wk-source">
-            Committee schedules come from congress.gov and the House floor schedule from the Majority Leader&apos;s weekly list. Times are Eastern. The Senate doesn&apos;t publish a floor schedule in advance.
+            Committee schedules come from congress.gov, the House floor schedule from the Majority Leader&apos;s weekly list, and Maryland General Assembly hearings from LegiScan (for Maryland bills in the app). Times are Eastern. The Senate doesn&apos;t publish a floor schedule in advance.
           </p>
         </div>
       )}

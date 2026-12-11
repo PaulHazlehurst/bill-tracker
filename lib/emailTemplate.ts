@@ -221,7 +221,7 @@ export function clientReportEmail(report: ClientReport, opts: { replyName?: stri
             .join("")}</div>`,
         )
         .join("")
-    : `<p style="font-size:14px;color:#5b6478;margin:0 0 10px;">No congressional action on these bills last week.</p>`;
+    : `<p style="font-size:14px;color:#5b6478;margin:0 0 10px;">No action on these bills last week.</p>`;
 
   const upcomingItems = [
     ...report.upcoming.map((u) => `<li style="margin:0 0 6px;">${escapeHtml(dayLabel(u.day))}${u.time ? `, ${escapeHtml(u.time)}` : ""}: ${u.cancelled ? "<strong>Cancelled.</strong> " : ""}${escapeHtml(u.kind.toLowerCase())} on <span style="${mono}">${escapeHtml(u.citations.join(", "))}</span> (${escapeHtml(u.committees.join("; "))})</li>`),
@@ -253,7 +253,7 @@ export function clientReportEmail(report: ClientReport, opts: { replyName?: stri
     `Week of ${label}`,
     reportSummary(report),
     report.ask ? `\nWHAT WE NEED FROM YOU\n${report.ask}` : "",
-    `\nWHAT MOVED LAST WEEK\n${report.moved.length ? report.moved.map((m) => `${m.citation} ${m.title}\n${m.lines.map((l) => `  - ${l.text}`).join("\n")}`).join("\n") : "No congressional action on these bills last week."}`,
+    `\nWHAT MOVED LAST WEEK\n${report.moved.length ? report.moved.map((m) => `${m.citation} ${m.title}\n${m.lines.map((l) => `  - ${l.text}`).join("\n")}`).join("\n") : "No action on these bills last week."}`,
     `\nCOMING UP\n${[...report.upcoming.map((u) => `- ${dayLabel(u.day)}${u.time ? `, ${u.time}` : ""}: ${u.cancelled ? "CANCELLED " : ""}${u.kind.toLowerCase()} on ${u.citations.join(", ")}`), ...report.floor.map((f) => `- House floor: ${f.citation} ${f.how.toLowerCase()}`)].join("\n") || "Nothing scheduled yet."}`,
     `\nWHERE EVERYTHING STANDS\n${report.portfolio.map((p) => `- ${p.citation} ${p.title}: ${p.stageLabel}. ${p.positionLabel}.`).join("\n")}`,
     opts.shareUrl ? `\nLive version: ${opts.shareUrl}` : "",
