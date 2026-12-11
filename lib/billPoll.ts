@@ -8,6 +8,7 @@
 import { mapLimit, chunk, type deadline } from "@/lib/batch";
 import { computeRefresh, insertEventsSafe, writeBillRows, nextPollAt, REFRESH_COLUMNS, type StoredBill, type NewEvent } from "@/lib/billRefresh";
 import { isMarylandBillId } from "@/lib/maryland";
+import { getBillsUpdatedSince } from "@/lib/congress-api";
 
 type Admin = any;
 
@@ -21,7 +22,27 @@ export type PollOptions = {
   maxUntracked: number;
   /** Stop starting new work when less than this much time is left. */
   reserveMs?: number;
+  /**
+   * Hourly mode: ask congress.gov once which bills changed since this time
+   * and only look up tracked bills on that list (plus any never checked).
+   * If the list can't be had in full, every due bill is checked as before.
+   */
+  changedSince?: Date;
 };
+
+/**
+ * Which due bills to look up, given congress.gov's "changed since" lists
+ * (one per Congress; null when that list failed or was cut short). Pure.
+ */
+export function filterToChanged<T extends { id: string; congress: number; last_polled_at: string | null }>(due: T[], lists: Map<number, Set<string> | null>): { keep: T[]; skipped: number } {
+  const keep = due.filter((b) => {
+    if (!b.last_polled_at) return true; // never checked: always look
+    const list = lists.get(Number(b.congress));
+    if (!list) return true; // no complete list for this Congress: look anyway
+    return list.has(b.id);
+  });
+  return { keep, skipped: due.length - keep.length };
+}
 
 export async function pollFederalBills(admin: Admin, clock: ReturnType<typeof deadline>, opts: PollOptions) {
   // 1. Which federal bills does anyone actually track?
@@ -44,6 +65,29 @@ export async function pollFederalBills(admin: Admin, clock: ReturnType<typeof de
   }
   trackedDue.sort((a, b) => String(a.last_polled_at ?? "").localeCompare(String(b.last_polled_at ?? "")));
 
+  // Hourly mode: one or two list calls per Congress instead of one call per bill.
+  let skippedUnchanged = 0;
+  let listCalls = 0;
+  let changeListUsed = false;
+  let toCheck = trackedDue;
+  if (opts.changedSince && trackedDue.length) {
+    const lists = new Map<number, Set<string> | null>();
+    for (const congress of Array.from(new Set(trackedDue.map((b) => Number(b.congress))))) {
+      try {
+        const r = await getBillsUpdatedSince(congress, opts.changedSince);
+        listCalls += r.calls;
+        lists.set(congress, r.complete ? r.ids : null);
+      } catch (err) {
+        console.error("poll: changed-bills list failed", err);
+        lists.set(congress, null);
+      }
+    }
+    const f = filterToChanged(trackedDue, lists);
+    toCheck = f.keep;
+    skippedUnchanged = f.skipped;
+    changeListUsed = Array.from(lists.values()).some(Boolean);
+  }
+
   // 3. A few untracked bills whose weekly refresh is due.
   let untrackedDue: StoredBill[] = [];
   if (opts.maxUntracked > 0) {
@@ -57,7 +101,7 @@ export async function pollFederalBills(admin: Admin, clock: ReturnType<typeof de
     untrackedDue = ((untrackedData as StoredBill[]) ?? []).filter((b) => !trackedSet.has(b.id) && !isMarylandBillId(b.id)).slice(0, opts.maxUntracked);
   }
 
-  const queue: StoredBill[] = [...trackedDue, ...untrackedDue];
+  const queue: StoredBill[] = [...toCheck, ...untrackedDue];
   let polled = 0;
   let changed = 0;
   let failed = 0;
@@ -98,6 +142,9 @@ export async function pollFederalBills(admin: Admin, clock: ReturnType<typeof de
   return {
     tracked: trackedIds.length,
     trackedDue: trackedDue.length,
+    skippedUnchanged,
+    listCalls,
+    changeListUsed,
     untrackedDue: untrackedDue.length,
     polled,
     changed,

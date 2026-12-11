@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { searchBillsRanked } from "@/lib/congress-api";
+import { readCache, writeCache, isFresh } from "@/lib/sharedCache";
+
+const SEARCH_TTL_MS = 6 * 3_600_000;
 import { marylandBillId, parseMarylandNumber, scoreMatch, searchWords } from "@/lib/maryland";
 
 export const maxDuration = 30;
@@ -29,7 +32,20 @@ export async function GET(req: NextRequest) {
   if (req.nextUrl.searchParams.get("scope") === "md") return searchMaryland(supabase, q.trim(), mine);
 
   try {
-    const { results, failed, passes } = await searchBillsRanked(q.trim(), { recentPages: 1, limit: 30 });
+    // Teammates often search the same issues; one shared copy of each search
+    // for 6 hours saves about five congress.gov / GovInfo calls each time.
+    // Partial results (a source was down) aren't saved.
+    const key = `search:us:${q.trim().toLowerCase().replace(/\s+/g, " ")}`;
+    const hit = await readCache<{ results: Awaited<ReturnType<typeof searchBillsRanked>>["results"] }>(key);
+    let results: Awaited<ReturnType<typeof searchBillsRanked>>["results"];
+    let failed: unknown[] = [];
+    let passes = 0;
+    if (hit && isFresh(hit.fetchedAt, SEARCH_TTL_MS)) {
+      results = hit.value.results;
+    } else {
+      ({ results, failed, passes } = await searchBillsRanked(q.trim(), { recentPages: 1, limit: 30 }));
+      if (failed.length === 0) await writeCache(key, { results });
+    }
     const bills = results.map((r) => ({ ...r, id: `${r.type.toLowerCase()}-${r.number}-${r.congress}`, tracked: mine.has(`${r.type.toLowerCase()}-${r.number}-${r.congress}`) }));
     return NextResponse.json({ bills, partial: failed.length > 0 && failed.length < passes });
   } catch (err) {

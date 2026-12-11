@@ -3,6 +3,7 @@
 // to do by accident without Next.js throwing at build time.
 
 import { trackedFetch } from "@/lib/apiUsageTracker";
+import { cached } from "@/lib/sharedCache";
 import { congressForDate } from "@/lib/billMeta";
 import { inferStageFromText, progressForStage as stageProgress } from "@/lib/billStage";
 
@@ -99,6 +100,12 @@ export async function getRecentlyUpdatedBills(congress = congressForDate(), page
   const cacheKey = `${congress}:${pages}`;
   const hit = recentCache.get(cacheKey);
   if (hit && Date.now() - hit.at < RECENT_TTL_MS) return hit.bills;
+  const bills = await cached<RecentBill[]>(`congress:recent:${cacheKey}`, RECENT_TTL_MS, () => fetchRecentlyUpdated(congress, pages));
+  recentCache.set(cacheKey, { at: Date.now(), bills });
+  return bills;
+}
+
+async function fetchRecentlyUpdated(congress: number, pages: number): Promise<RecentBill[]> {
 
   const pageNums = Array.from({ length: Math.max(1, pages) }, (_, i) => i);
   const results = await Promise.all(
@@ -131,8 +138,42 @@ export async function getRecentlyUpdatedBills(congress = congressForDate(), page
     actionText: b.latestAction?.text ?? "",
     actionDate: b.latestAction?.actionDate ?? null,
   }));
-  recentCache.set(cacheKey, { at: Date.now(), bills });
   return bills;
+}
+
+// ── What changed since a time ──────────────────────────────────────────
+// congress.gov's bill list can be filtered by update time (fromDateTime /
+// toDateTime filter on updateDate). One or two calls answer "which bills
+// changed in the last hour?", so the hourly check only looks up the tracked
+// bills on that list instead of asking about every tracked bill. `complete`
+// is false when there were more changes than `maxPages` pages hold; callers
+// then fall back to checking every bill.
+
+export function congressDateTime(d: Date): string {
+  return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+}
+
+export async function getBillsUpdatedSince(congress: number, since: Date, maxPages = 3, until = new Date()): Promise<{ ids: Set<string>; complete: boolean; calls: number }> {
+  const ids = new Set<string>();
+  let calls = 0;
+  for (let page = 0; page < maxPages; page++) {
+    const url = new URL(`${BASE_URL}/bill/${congress}`);
+    url.searchParams.set("api_key", apiKey());
+    url.searchParams.set("format", "json");
+    url.searchParams.set("limit", "250");
+    url.searchParams.set("offset", String(page * 250));
+    url.searchParams.set("fromDateTime", congressDateTime(since));
+    url.searchParams.set("toDateTime", congressDateTime(until));
+    url.searchParams.set("sort", "updateDate+desc");
+    const res = await trackedFetch(url.toString(), { cache: "no-store" }, "congress_gov");
+    calls++;
+    if (!res.ok) throw new Error(`congress.gov changed-bills list failed: ${res.status}`);
+    const data = await res.json();
+    const list = (data.bills ?? []) as any[];
+    for (const b of list) ids.add(`${String(b.type ?? "").toLowerCase()}-${b.number}-${b.congress ?? congress}`);
+    if (list.length < 250 || (data.pagination && !data.pagination.next)) return { ids, complete: true, calls };
+  }
+  return { ids, complete: false, calls };
 }
 
 // ── Source 2: GovInfo, which indexes the real text of every bill ──────
@@ -634,6 +675,7 @@ export type MemberSummary = {
 // about a tenth of Congress. Cached for 12 hours - the roster rarely changes.
 let rosterCache: { at: number; members: MemberSummary[] } | null = null;
 const ROSTER_TTL_MS = 12 * 3_600_000;
+const ROSTER_SHARED_TTL_MS = 7 * 86_400_000;
 
 const STATE_ABBR: Record<string, string> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut", DE: "Delaware", FL: "Florida", GA: "Georgia",
@@ -659,25 +701,32 @@ function parseMember(m: any): MemberSummary {
   };
 }
 
+async function fetchRoster(): Promise<MemberSummary[]> {
+  const pages = await Promise.all(
+    [0, 250, 500].map(async (offset) => {
+      const url = new URL(`${BASE_URL}/member`);
+      url.searchParams.set("api_key", apiKey());
+      url.searchParams.set("format", "json");
+      url.searchParams.set("limit", "250");
+      url.searchParams.set("offset", String(offset));
+      url.searchParams.set("currentMember", "true");
+      const res = await trackedFetch(url.toString(), { cache: "no-store" }, "congress_gov");
+      if (!res.ok) throw new Error(`congress.gov members fetch failed: ${res.status}`);
+      const data = await res.json();
+      return (data.members ?? []) as any[];
+    }),
+  );
+  const seen = new Set<string>();
+  const members = pages.flat().map(parseMember).filter((m) => m.bioguideId && !seen.has(m.bioguideId) && seen.add(m.bioguideId));
+  members.sort((a, b) => a.state.localeCompare(b.state) || a.chamber.localeCompare(b.chamber) || a.name.localeCompare(b.name));
+  return members;
+}
+
 export async function searchMembers(query?: string, _congress = congressForDate(), _limit = 0): Promise<MemberSummary[]> {
   if (!rosterCache || Date.now() - rosterCache.at > ROSTER_TTL_MS) {
-    const pages = await Promise.all(
-      [0, 250, 500].map(async (offset) => {
-        const url = new URL(`${BASE_URL}/member`);
-        url.searchParams.set("api_key", apiKey());
-        url.searchParams.set("format", "json");
-        url.searchParams.set("limit", "250");
-        url.searchParams.set("offset", String(offset));
-        url.searchParams.set("currentMember", "true");
-        const res = await trackedFetch(url.toString(), { cache: "no-store" }, "congress_gov");
-        if (!res.ok) throw new Error(`congress.gov members fetch failed: ${res.status}`);
-        const data = await res.json();
-        return (data.members ?? []) as any[];
-      }),
-    );
-    const seen = new Set<string>();
-    const members = pages.flat().map(parseMember).filter((m) => m.bioguideId && !seen.has(m.bioguideId) && seen.add(m.bioguideId));
-    members.sort((a, b) => a.state.localeCompare(b.state) || a.chamber.localeCompare(b.chamber) || a.name.localeCompare(b.name));
+    // Shared copy first (one per app, refreshed weekly), so a fresh server
+    // copy doesn't re-download 535+ members for every visit.
+    const members = await cached<MemberSummary[]>("congress:members:current", ROSTER_SHARED_TTL_MS, fetchRoster);
     rosterCache = { at: Date.now(), members };
   }
 

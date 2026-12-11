@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/server";
 import { deadline } from "@/lib/batch";
-import { startJobRun, finishJobRun } from "@/lib/jobLog";
+import { startJobRun, finishJobRun, lastCleanStart, changeWindowStart } from "@/lib/jobLog";
 import { syncMaryland } from "@/lib/marylandSync";
 import { pollFederalBills } from "@/lib/billPoll";
 import { deliverInstantAlerts } from "@/lib/billAlerts";
@@ -15,6 +15,10 @@ import { deliverInstantAlerts } from "@/lib/billAlerts";
 // bill), then tracked federal bills not checked in the last 45 minutes, then
 // the bell, push alerts and texts for anything that changed. The email
 // summary still goes out once, in the morning.
+//
+// Federal bills: one congress.gov call asks which bills changed since the last
+// clean run, and only tracked bills on that list are looked up, so a run costs
+// a couple of calls instead of one per tracked bill.
 export const maxDuration = 60;
 
 const BUDGET_MS = 50_000;
@@ -43,7 +47,10 @@ export async function GET(req: NextRequest) {
 
     let federal: Awaited<ReturnType<typeof pollFederalBills>> | { error: string } | null = null;
     try {
-      federal = await pollFederalBills(admin, clock, { recheckHours: 0.75, maxUntracked: 0, reserveMs: ALERT_RESERVE_MS });
+      // Ask congress.gov what changed since the last clean run, then look up
+      // only those tracked bills (the overnight check still looks at all of them).
+      const changedSince = changeWindowStart(await lastCleanStart(admin, "hourly")) ?? undefined;
+      federal = await pollFederalBills(admin, clock, { recheckHours: 0.75, maxUntracked: 0, reserveMs: ALERT_RESERVE_MS, changedSince });
     } catch (err: any) {
       console.error("hourly: federal check failed", err);
       federal = { error: String(err?.message ?? err) };

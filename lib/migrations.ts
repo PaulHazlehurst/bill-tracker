@@ -70,6 +70,12 @@ export const MIGRATIONS: Migration[] = [
     name: "Maryland bills and hourly alerts",
     unlocks: "Search and track Maryland General Assembly bills with hearing dates, and phone alerts and texts within the hour instead of the next morning.",
   },
+  {
+    id: "0010",
+    file: "supabase/migrations/0010_shared_cache.sql",
+    name: "Shared cache of outside data",
+    unlocks: "One shared copy of the Congress member list, legislator profiles and recent searches, so pages load faster and congress.gov is asked far less often.",
+  },
 ];
 
 /** Splits the list into what's been run and what hasn't, given the ids the database reports. */
